@@ -8,6 +8,7 @@ from dbc_engine import DBCEngine
 from send_can import send_single_message
 from wifi import WiFiManager
 from kline import KLine
+import can_logger
 
 # ====================== COLORS ======================
 GREEN  = "\033[92m"
@@ -65,6 +66,11 @@ def show_menu():
     print(" 7. " + YELLOW + "ESP Status / Settings" + RESET)
     print(" 8. " + YELLOW + "Volvo Diagnostic Mode (K-line + CAN)" + RESET)
     print(" 9. " + YELLOW + "Start WebREPL (no password)" + RESET)
+    print("10. " + YELLOW + "Start CAN Logging (raw)" + RESET)
+    print("11. " + YELLOW + "Start CAN Logging (with DBC decode)" + RESET)
+    print("12. " + YELLOW + "Stop Logging & Save" + RESET)
+    print("13. " + YELLOW + "List saved CAN logs" + RESET)
+    print("14. " + YELLOW + "Dump log to terminal" + RESET)
     print(" 0. " + YELLOW + "Exit to REPL" + RESET)
     print(BOLD + CYAN + "╚══════════════════════════════════════════════════════╝" + RESET)
     print("   " + dbc_stat)
@@ -102,6 +108,21 @@ def main_menu():
             input("\n" + BOLD + "Press Enter to return..." + RESET)
         elif choice == "9":
             start_webrepl()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "10":
+            start_can_logging(decode=False)
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "11":
+            start_can_logging(decode=True)
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "12":
+            can_logger.stop()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "13":
+            can_logger.list_logs()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "14":
+            dump_specific_log()
             input("\n" + BOLD + "Press Enter to return..." + RESET)
         elif choice == "0":
             print(YELLOW + "Exiting to REPL..." + RESET)
@@ -258,6 +279,70 @@ def esp_status():
         pass
 
     print(BOLD + "="*40 + RESET)
+
+
+# ====================== CAN LOGGING HELPERS ======================
+
+def start_can_logging(decode=True):
+    """Start logging and immediately enter a listen loop that feeds the logger."""
+    if decode and len(dbc.messages) == 0:
+        print(RED + "No DBC loaded! Please load a DBC first (option 4)." + RESET)
+        return
+
+    print(YELLOW + "Starting CAN logging session..." + RESET)
+
+    if decode:
+        can_logger.start(can, dbc_engine=dbc, decode=True)
+    else:
+        can_logger.start(can, dbc_engine=None, decode=False)
+
+    print(CYAN + "Listening and logging... Press Ctrl+C to stop and save." + RESET)
+    can_listen_and_log(decode=decode)
+
+
+def can_listen_and_log(decode=False):
+    """CAN listen loop that also writes frames to the active logger."""
+    print(f"\n{GREEN}=== CAN Listen + Logging ==={RESET}")
+    if decode and len(dbc.messages) > 0:
+        print(f"{GREEN}DBC decode enabled: {current_dbc}{RESET}")
+    else:
+        print(f"{YELLOW}Raw logging only{RESET}")
+    print(f"{CYAN}Ctrl+C to stop logging and return to menu.{RESET}\n")
+
+    count = 0
+    try:
+        while True:
+            error, msg = can.recv()
+            if error == ERROR.OK and msg:
+                count += 1
+                ts = time.ticks_ms()
+                print(f"{CYAN}[{ts:>8}]{RESET} 0x{msg.can_id:03X}  DLC:{len(msg.data)}  Data: {msg.data.hex()}")
+
+                if decode and len(dbc.messages) > 0:
+                    decoded = dbc.decode(msg.can_id, msg.data)
+                    if decoded:
+                        print(f"    └── {decoded['message']}")
+                        for name, sig in decoded["signals"].items():
+                            print(f"        {name}: {sig['value']} {sig['unit']}")
+
+                # Feed the logger (raw + decoded if enabled)
+                can_logger.log_frame(error, msg)
+
+            time.sleep_ms(2)
+    except KeyboardInterrupt:
+        print(f"\n{YELLOW}Stopping log...{RESET}")
+        can_logger.stop()
+        print(f"Total frames this session: {count}")
+
+
+def dump_specific_log():
+    can_logger.list_logs()
+    fname = input("\nEnter log filename to dump (e.g. canlog_20250522_143022.txt): ").strip()
+    if fname:
+        print("\n--- Log contents ---\n")
+        can_logger.dump_log(fname)
+        print("\n--- End of log ---\n")
+
 
 # ====================== START ======================
 if __name__ == "__main__":

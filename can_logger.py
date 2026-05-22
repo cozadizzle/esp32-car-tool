@@ -1,0 +1,185 @@
+"""
+CAN Logger for ESP32 Multi-Tool
+Supports raw + decoded logging with DBC.
+
+Usage:
+    import can_logger
+    can_logger.start(can, dbc_engine=dbc, decode=True)
+    # ... in your loop
+    can_logger.log_frame(error, msg)
+    # when done
+    can_logger.stop()
+"""
+
+import time
+import os
+
+class CANLogger:
+    def __init__(self):
+        self.logging = False
+        self.file = None
+        self.filename = None
+        self.frame_count = 0
+        self.start_ticks = 0
+        self.decode_enabled = False
+        self.dbc = None
+        self.log_dir = "/logs"
+
+    def _ensure_log_dir(self):
+        try:
+            os.mkdir(self.log_dir)
+        except OSError:
+            pass  # already exists or cannot create
+
+    def start(self, can_interface, dbc_engine=None, decode=True, filename=None):
+        """
+        Start a new CAN logging session.
+        """
+        if self.logging:
+            self.stop()
+
+        self._ensure_log_dir()
+
+        if filename is None:
+            # Generate timestamped filename
+            t = time.localtime()
+            ts = "{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}".format(
+                t[0], t[1], t[2], t[3], t[4], t[5]
+            )
+            filename = "{}/canlog_{}.txt".format(self.log_dir, ts)
+
+        self.filename = filename
+        self.file = open(self.filename, "w")
+        self.start_ticks = time.ticks_ms()
+        self.frame_count = 0
+        self.decode_enabled = decode and (dbc_engine is not None)
+        self.dbc = dbc_engine if self.decode_enabled else None
+
+        # Write header
+        self.file.write("# CAN Log started\n")
+        self.file.write("# File: {}\n".format(self.filename))
+        self.file.write("# Start ticks: {}\n".format(self.start_ticks))
+        if self.dbc:
+            self.file.write("# DBC decoding: ENABLED\n")
+        else:
+            self.file.write("# DBC decoding: DISABLED (raw only)\n")
+        self.file.write("# Format: [rel_ms] ID DLC DATA [decoded...]\n")
+        self.file.write("#\n")
+        self.file.flush()
+
+        self.logging = True
+        print("CAN logging started -> {}".format(self.filename))
+        if self.decode_enabled:
+            print("  (with DBC decoding)")
+
+    def stop(self):
+        if not self.logging:
+            return
+
+        if self.file:
+            self.file.write("#\n")
+            self.file.write("# Log ended. Total frames: {}\n".format(self.frame_count))
+            self.file.flush()
+            self.file.close()
+            self.file = None
+
+        print("CAN logging stopped. Saved: {}".format(self.filename))
+        print("  Frames logged: {}".format(self.frame_count))
+
+        self.logging = False
+        self.decode_enabled = False
+        self.dbc = None
+
+    def log_frame(self, error, msg):
+        """
+        Call this for every received CAN frame.
+        """
+        if not self.logging or not self.file or error != 0 or msg is None:
+            return
+
+        try:
+            rel_ms = time.ticks_diff(time.ticks_ms(), self.start_ticks)
+            can_id = msg.can_id
+            dlc = len(msg.data)
+            data_hex = msg.data.hex() if dlc > 0 else ""
+
+            line = "[{:08d}] {:03X} {}  {}".format(rel_ms, can_id, dlc, data_hex)
+
+            # Add decoded output if available
+            if self.decode_enabled and self.dbc:
+                decoded = self.dbc.decode(can_id, msg.data)
+                if decoded:
+                    line += "  | {}".format(decoded.get("message", ""))
+                    for sig_name, sig in decoded.get("signals", {}).items():
+                        val = sig.get("value")
+                        unit = sig.get("unit", "")
+                        line += "  {}:{}{}".format(sig_name, val, unit)
+
+            self.file.write(line + "\n")
+
+            # Periodic flush to avoid losing data on crash/power loss
+            self.frame_count += 1
+            if self.frame_count % 20 == 0:
+                self.file.flush()
+
+        except Exception as e:
+            # Don't let logging crash the main loop
+            print("Logger error:", e)
+
+    def list_logs(self):
+        """List all saved log files."""
+        try:
+            files = os.listdir(self.log_dir)
+            if not files:
+                print("No logs found in {}".format(self.log_dir))
+                return
+
+            print("Saved CAN logs in {}:".format(self.log_dir))
+            for f in sorted(files):
+                if f.endswith(".txt"):
+                    try:
+                        size = os.stat("{}/{}".format(self.log_dir, f))[6]
+                        print("  {}  ({} bytes)".format(f, size))
+                    except:
+                        print("  {}".format(f))
+        except Exception as e:
+            print("Error listing logs:", e)
+
+    def dump_log(self, filename):
+        """Print the contents of a log file to the terminal."""
+        path = "{}/{}".format(self.log_dir, filename)
+        try:
+            with open(path, "r") as f:
+                for line in f:
+                    print(line.rstrip())
+        except Exception as e:
+            print("Could not dump {}: {}".format(filename, e))
+
+    def get_status(self):
+        if not self.logging:
+            return "Not logging"
+        return "Logging to {} ({} frames)".format(self.filename, self.frame_count)
+
+
+# Global instance for easy use
+logger = CANLogger()
+
+
+# Convenience functions
+def start(can_interface, dbc_engine=None, decode=True, filename=None):
+    logger.start(can_interface, dbc_engine, decode, filename)
+
+def stop():
+    logger.stop()
+
+def log_frame(error, msg):
+    logger.log_frame(error, msg)
+
+def list_logs():
+    logger.list_logs()
+
+def dump_log(filename):
+    logger.dump_log(filename)
+
+def status():
+    print(logger.get_status())

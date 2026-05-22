@@ -2,12 +2,14 @@ from machine import Pin, SPI
 import time
 from .constants import REG, MODE, BITRATE, ERROR, TXB, RXB
 
+
 class CANMessage:
     def __init__(self, can_id: int = 0, data: bytes = b"", extended: bool = False):
         self.can_id = can_id
         self.data = data
         self.extended = extended
         self.timestamp = time.ticks_ms()
+
 
 class MCP2515:
     def __init__(self, spi: SPI, cs: Pin, int_pin: Pin = None):
@@ -60,10 +62,12 @@ class MCP2515:
             return ERROR.FAILINIT
         return ERROR.OK
 
+    # ==================== STATUS ====================
     def get_status(self) -> dict:
         canstat = self._read_register(REG.CANSTAT)
         eflg = self._read_register(REG.EFLG)
         canintf = self._read_register(REG.CANINTF)
+
         return {
             "mode": canstat & 0xE0,
             "last_interrupt": canstat & 0x0E,
@@ -76,36 +80,87 @@ class MCP2515:
         }
 
     def print_status(self):
+        """Print human-readable status with colors"""
         status = self.get_status()
-        BOLD, CYAN, YELLOW, RESET = "\033[1m", "\033[96m", "\033[93m", "\033[0m"
+        
+        BOLD   = "\033[1m"
+        CYAN   = "\033[96m"
+        YELLOW = "\033[93m"
+        RESET  = "\033[0m"
+
         print(f"\n{BOLD}{CYAN}=== MCP2515 Status ==={RESET}")
-        for k, v in status.items():
-            print(f"{k}: {YELLOW}{v}{RESET}")
+        print(f"Mode: {YELLOW}{hex(status['mode'])}{RESET}")
+        print(f"Last Interrupt: {YELLOW}{hex(status['last_interrupt'])}{RESET}")
+        print(f"Bus Off: {YELLOW}{status['bus_off']}{RESET}")
+        print(f"RX Overflow: {YELLOW}{status['rx_overflow']}{RESET}")
+        print(f"TX Error Passive: {YELLOW}{status['tx_error_passive']}{RESET}")
+        print(f"RX Error Passive: {YELLOW}{status['rx_error_passive']}{RESET}")
+        print(f"Error Flags: {YELLOW}{hex(status['error_flags'])}{RESET}")
+        print(f"Interrupt Flags: {YELLOW}{hex(status['interrupt_flags'])}{RESET}")
         print(f"{BOLD}{CYAN}======================{RESET}")
 
     def check_and_recover(self) -> bool:
-        if self.get_status()["bus_off"]:
+        status = self.get_status()
+        if status["bus_off"]:
+            print(f"{YELLOW}[MCP2515] Bus-off detected! Recovering...{RESET}")
             self.reset()
             self._write_register(REG.CANCTRL, MODE.NORMAL)
             time.sleep_ms(50)
             return True
         return False
 
+    # ==================== SEND ====================
     def send(self, msg: CANMessage) -> int:
-        self.check_and_recover()
+        self.check_and_recover()  # Auto-recover if needed
         for i in range(3):
             if (self._read_register(TXB.CTRL[i]) & 0x08) == 0:
-                # ... (send logic)
+                can_id = msg.can_id
+                if msg.extended:
+                    self._write_register(TXB.SIDH[i], (can_id >> 21) & 0xFF)
+                    self._write_register(TXB.SIDL[i], ((can_id >> 13) & 0xE0) | 0x08 | ((can_id >> 16) & 0x03))
+                else:
+                    self._write_register(TXB.SIDH[i], (can_id >> 3) & 0xFF)
+                    self._write_register(TXB.SIDL[i], (can_id & 0x07) << 5)
+
+                self._write_register(TXB.DLC[i], len(msg.data) & 0x0F)
+                for j, b in enumerate(msg.data[:8]):
+                    self._write_register(TXB.D0[i] + j, b)
+
+                self._modify_register(TXB.CTRL[i], 0x08, 0x08)
                 return ERROR.OK
         return ERROR.ALLTXBUSY
 
+    # ==================== RECEIVE ====================
     def recv(self):
-        # ... (receive logic)
+        for i in range(2):
+            if self._read_register(RXB.CTRL[i]) & 0x01:
+                sidh = self._read_register(RXB.SIDH[i])
+                sidl = self._read_register(RXB.SIDL[i])
+
+                if sidl & 0x08:
+                    can_id = (sidh << 21) | ((sidl & 0xE0) << 13) | ((sidl & 0x03) << 16)
+                    can_id |= (self._read_register(RXB.EID8[i]) << 8) | self._read_register(RXB.EID0[i])
+                    extended = True
+                else:
+                    can_id = (sidh << 3) | (sidl >> 5)
+                    extended = False
+
+                dlc = self._read_register(RXB.DLC[i]) & 0x0F
+                data = bytes([self._read_register(RXB.D0[i] + j) for j in range(min(dlc, 8))])
+
+                self._modify_register(RXB.CTRL[i], 0x01, 0x00)
+                return ERROR.OK, CANMessage(can_id, data, extended)
+
         return ERROR.NOMESSAGE, None
 
     def set_mode(self, mode: int):
         self._write_register(REG.CANCTRL, mode)
 
-    def set_normal_mode(self): self.set_mode(MODE.NORMAL)
-    def set_loopback_mode(self): self.set_mode(MODE.LOOPBACK)
-    def set_listenonly_mode(self): self.set_mode(MODE.LISTENONLY)
+    def set_normal_mode(self):
+        self.set_mode(MODE.NORMAL)
+
+    def set_loopback_mode(self):
+        self.set_mode(MODE.LOOPBACK)
+
+    def set_listenonly_mode(self):
+        self.set_mode(MODE.LISTENONLY)

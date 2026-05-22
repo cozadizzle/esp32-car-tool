@@ -1,4 +1,4 @@
-VERSION "2000 Volvo C70 Convertible - Expanded P2 Platform DBC (with Convertible Top Module)"
+VERSION "2000 Volvo C70 Convertible - P2 Platform (Cleaned)"
 
 BS_:
     250000
@@ -6,49 +6,58 @@ BS_:
 BU_: Engine TCM ABS Cluster CEM CRM
 
 /* ================================================
-   ENGINE & POWERTRAIN (unchanged from before)
+   ENGINE & POWERTRAIN
    ================================================ */
 BO_ 512 EngineData1: 8 Engine
- SG_ EngineRPM : 0|16@1+ (0.25,0) [0|16383] "rpm" Engine
- SG_ ThrottlePosition : 16|8@1+ (0.392,0) [0|100] "%" Engine
- SG_ CoolantTemp : 24|8@1+ (1.8,-40) [-40|419] "°F" Engine
- SG_ IntakeAirTemp : 32|8@1+ (1.8,-40) [-40|419] "°F" Engine
- SG_ EngineLoad : 40|8@1+ (0.392,0) [0|100] "%" Engine
+ SG_ EngineRPM        : 0|16@1+ (0.25, 0)      [0|16383]     "rpm"  Engine
+ SG_ ThrottlePosition : 16|8@1+  (0.392, 0)    [0|100]       "%"    Engine
+ SG_ CoolantTemp      : 24|8@1+  (1.8, -40)    [-40|419]     "°F"   Engine
+ SG_ IntakeAirTemp    : 32|8@1+  (1.8, -40)    [-40|419]     "°F"   Engine
+ SG_ EngineLoad       : 40|8@1+  (0.392, 0)    [0|100]       "%"    Engine
 
-BO_ 640 VehicleSpeed: 8 Cluster
- SG_ VehicleSpeed : 0|16@1+ (0.00621371,0) [0|158] "mph" Cluster
 
 /* ================================================
-   CONVERTIBLE TOP MODULE (CRM / CAB) - 2000 C70
+   VEHICLE SPEED & CHASSIS
+   ================================================ */
+BO_ 640 VehicleSpeed: 8 Cluster
+ SG_ VehicleSpeed : 0|16@1+ (0.00621371, 0) [0|158] "mph" Cluster
+
+
+/* ================================================
+   CONVERTIBLE TOP MODULE (CRM) - 2000 C70
    ================================================ */
 BO_ 672 ConvertibleTopStatus: 8 CRM
- SG_ RoofPosition : 0|4@1+ (1,0) [0|15] "" CRM
- SG_ TopOpen : 0|1@1+ (1,0) [0|1] "" CRM
- SG_ TopClosed : 1|1@1+ (1,0) [0|1] "" CRM
- SG_ TonneauCoverClosed : 2|1@1+ (1,0) [0|1] "" CRM
- SG_ LatchLocked : 3|1@1+ (1,0) [0|1] "" CRM
- SG_ RoofInMotion : 4|1@1+ (1,0) [0|1] "" CRM
- SG_ MicroswitchFault : 5|1@1+ (1,0) [0|1] "" CRM
- SG_ PotentiometerFault : 6|1@1+ (1,0) [0|1] "" CRM
- SG_ HydraulicPumpFault : 7|1@1+ (1,0) [0|1] "" CRM
+ SG_ RoofState            : 0|4@1+ (1, 0)   [0|15]  "" CRM
+ SG_ TopFullyOpen         : 4|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ TopFullyClosed       : 5|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ TonneauCoverClosed   : 6|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ LatchLocked          : 7|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ RoofInMotion         : 8|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ MicroswitchFault     : 9|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ PotentiometerFault   : 10|1@1+ (1, 0)  [0|1]   "" CRM
+ SG_ HydraulicPumpFault   : 11|1@1+ (1, 0)  [0|1]   "" CRM
+ SG_ RoofFaultCode        : 16|8@1+ (1, 0)  [0|255] "" CRM
 
 BO_ 673 ConvertibleTopCommand: 8 CRM
- SG_ RoofOpenRequest : 0|1@1+ (1,0) [0|1] "" CRM
- SG_ RoofCloseRequest : 1|1@1+ (1,0) [0|1] "" CRM
- SG_ EmergencyStop : 2|1@1+ (1,0) [0|1] "" CRM
+ SG_ RoofOpenRequest  : 0|1@1+ (1, 0) [0|1] "" CRM
+ SG_ RoofCloseRequest : 1|1@1+ (1, 0) [0|1] "" CRM
+ SG_ EmergencyStop    : 2|1@1+ (1, 0) [0|1] "" CRM
+
 
 /* ================================================
    OTHER COMMON P2 SIGNALS
    ================================================ */
 BO_ 768 ABSData: 8 ABS
- SG_ BrakePedalPressed : 0|1@1+ (1,0) [0|1] "" ABS
+ SG_ BrakePedalPressed : 0|1@1+ (1, 0) [0|1] "" ABS
 
 BO_ 896 ClusterData: 8 Cluster
- SG_ Odometer : 0|24@1+ (0.1,0) [0|1677721] "miles" Cluster
+ SG_ Odometer : 0|24@1+ (0.1, 0) [0|1677721] "miles" Cluster
 
-CM_ BO_ 672 "Convertible Roof Module (CRM) status - 2000 C70 Convertible"
-CM_ SG_ 672 RoofPosition "0=Unknown, 1=Open, 2=Closed, 3=Moving, 4=Error"
-CM_ SG_ 672 TopOpen "Top is fully open"
-CM_ SG_ 672 LatchLocked "Roof latch is locked"
-CM_ SG_ 672 MicroswitchFault "One or more position switches failed"
-CM_ BO_ 673 "Commands sent to roof module"
+
+/* ================================================
+   COMMENTS (for humans + future parser support)
+   ================================================ */
+CM_ BO_ 672 "Convertible Roof Module (CRM) status - 2000 C70 Convertible";
+CM_ SG_ 672 RoofState "0=Unknown, 1=Open, 2=Closed, 3=MovingUp, 4=MovingDown, 5=Error, 6=Calibrating";
+CM_ SG_ 672 RoofFaultCode "Detailed fault code from roof module";
+CM_ BO_ 673 "Commands sent to roof module - use with caution";

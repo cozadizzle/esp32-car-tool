@@ -1,48 +1,66 @@
-VERSION "Honda 2003 CR-V - Imperial Units (mph + °F)"
+VERSION "Honda 2003 CR-V / Similar - Imperial Units (Cleaned)"
 
 BS_:
     250000
 
 BU_: Engine Cluster ABS Transmission
 
-/* Engine Data */
+/* ================================================
+   ENGINE & POWERTRAIN
+   ================================================ */
 BO_ 513 EngineData: 8 Engine
- SG_ EngineRPM : 0|16@1+ (0.25,0) [0|16000] "rpm" Engine
- SG_ ThrottlePosition : 16|8@1+ (0.392,0) [0|100] "%" Engine
- SG_ CoolantTemp : 24|8@1+ (1.8,-40) [-40|419] "°F" Engine
- SG_ IntakeAirTemp : 32|8@1+ (1.8,-40) [-40|419] "°F" Engine
- SG_ EngineLoad : 40|8@1+ (0.392,0) [0|100] "%" Engine
+ SG_ EngineRPM        : 0|16@1+ (0.25, 0)   [0|16000] "rpm" Engine
+ SG_ ThrottlePosition : 16|8@1+ (0.392, 0)  [0|100]   "%"  Engine
+ SG_ CoolantTemp      : 24|8@1+ (1.8, -40) [ -40|419] "°F" Engine
+ SG_ IntakeAirTemp    : 32|8@1+ (1.8, -40) [ -40|419] "°F" Engine
+ SG_ EngineLoad       : 40|8@1+ (0.392, 0)  [0|100]   "%"  Engine
 
-/* Vehicle / Chassis Data */
-BO_ 768 VehicleData: 8 Cluster
- SG_ VehicleSpeed : 0|16@1+ (0.00621371,0) [0|158] "mph" Cluster
- SG_ WheelSpeedFL : 16|8@1+ (0.3106855,0) [0|158] "mph" Cluster
- SG_ WheelSpeedFR : 24|8@1+ (0.3106855,0) [0|158] "mph" Cluster
- SG_ WheelSpeedRL : 32|8@1+ (0.3106855,0) [0|158] "mph" Cluster
- SG_ WheelSpeedRR : 40|8@1+ (0.3106855,0) [0|158] "mph" Cluster
-
-/* ABS / Brake */
-BO_ 1024 ABSData: 8 ABS
- SG_ BrakePedalPressed : 0|1@1+ (1,0) [0|1] "" ABS
- SG_ ABSActive : 1|1@1+ (1,0) [0|1] "" ABS
- SG_ BrakeLightOn : 2|1@1+ (1,0) [0|1] "" ABS
-
-/* Transmission */
-BO_ 512 TransmissionData: 8 Transmission
- SG_ GearPosition : 0|8@1+ (1,0) [0|10] "" Transmission
- SG_ ShiftPosition : 8|4@1+ (1,0) [0|15] "" Transmission
-
-/* Powertrain Info */
 BO_ 257 PowertrainInfo: 8 Engine
- SG_ EngineCoolantTemp2 : 0|8@1+ (1.8,-40) [-40|419] "°F" Engine
- SG_ FuelLevel : 16|8@1+ (0.392,0) [0|100] "%" Engine
+ SG_ EngineCoolantTemp2 : 0|8@1+  (1.8, -40) [-40|419] "°F" Engine
+ SG_ FuelLevel          : 16|8@1+ (0.392, 0)  [0|100]   "%"  Engine
 
-/* Body / Lights */
+
+/* ================================================
+   VEHICLE SPEED & WHEEL SPEEDS
+   ================================================ */
+BO_ 768 VehicleData: 8 Cluster
+ SG_ VehicleSpeed : 0|16@1+  (0.00621371, 0) [0|158] "mph" Cluster
+ SG_ WheelSpeedFL : 16|8@1+  (0.3106855, 0)  [0|158] "mph" Cluster
+ SG_ WheelSpeedFR : 24|8@1+  (0.3106855, 0)  [0|158] "mph" Cluster
+ SG_ WheelSpeedRL : 32|8@1+  (0.3106855, 0)  [0|158] "mph" Cluster
+ SG_ WheelSpeedRR : 40|8@1+  (0.3106855, 0)  [0|158] "mph" Cluster
+
+
+/* ================================================
+   ABS / BRAKES
+   ================================================ */
+BO_ 1024 ABSData: 8 ABS
+ SG_ BrakePedalPressed : 0|1@1+ (1, 0) [0|1] "" ABS
+ SG_ ABSActive         : 1|1@1+ (1, 0) [0|1] "" ABS
+ SG_ BrakeLightOn      : 2|1@1+ (1, 0) [0|1] "" ABS
+
+
+/* ================================================
+   TRANSMISSION
+   ================================================ */
+BO_ 512 TransmissionData: 8 Transmission
+ SG_ GearPosition  : 0|8@1+ (1, 0) [0|10] "" Transmission
+ SG_ ShiftPosition : 8|4@1+ (1, 0) [0|15] "" Transmission
+
+
+/* ================================================
+   BODY / LIGHTS / DOORS
+   ================================================ */
 BO_ 1296 BodyData: 8 Cluster
- SG_ DoorOpenDriver : 0|1@1+ (1,0) [0|1] "" Cluster
- SG_ DoorOpenPassenger : 1|1@1+ (1,0) [0|1] "" Cluster
- SG_ HeadlightsOn : 8|1@1+ (1,0) [0|1] "" Cluster
+ SG_ DoorOpenDriver    : 0|1@1+ (1, 0) [0|1] "" Cluster
+ SG_ DoorOpenPassenger : 1|1@1+ (1, 0) [0|1] "" Cluster
+ SG_ HeadlightsOn      : 8|1@1+ (1, 0) [0|1] "" Cluster
 
-CM_ BO_ 513 "Primary engine data - 2003-2007 Hondas"
-CM_ SG_ 513 EngineRPM "Engine speed (raw / 4)"
-CM_ SG_ 768 VehicleSpeed "Vehicle speed in mph"
+
+/* ================================================
+   COMMENTS
+   ================================================ */
+CM_ BO_ 513 "Primary engine data - common on 2003-2007 Hondas";
+CM_ SG_ 513 EngineRPM "Engine speed (raw / 4)";
+CM_ SG_ 768 VehicleSpeed "Vehicle speed in mph";
+CM_ BO_ 512 "Transmission data";

@@ -1,36 +1,65 @@
-VERSION "Honda 2003 (CR-V / Civic / Accord era) - Practical Diagnostic DBC (Fleshed Out)"
+VERSION "2003 Honda CR-V AWD Automatic (2nd Gen, K24A1 + Real Time AWD) - Comprehensive Diagnostic DBC"
 
 BS_:
     250000
 
-BU_: Engine TCM ABS Cluster Body Security
+BU_: Engine TCM AWD ABS Cluster Body HVAC Security
 
 /* ================================================
-   ENGINE & POWERTRAIN
+   ENGINE (K24A1 i-VTEC)
    ================================================ */
 BO_ 513 EngineData: 8 Engine
- SG_ EngineRPM        : 0|16@1+  (0.25, 0)    [0|16000] "rpm"  Engine
- SG_ ThrottlePosition : 16|8@1+   (0.392, 0)   [0|100]   "%"    Engine
- SG_ CoolantTemp      : 24|8@1+   (1.8, -40)   [-40|419] "°F"   Engine
- SG_ IntakeAirTemp    : 32|8@1+   (1.8, -40)   [-40|419] "°F"   Engine
- SG_ EngineLoad       : 40|8@1+   (0.392, 0)   [0|100]   "%"    Engine
- SG_ MAP              : 48|8@1+   (0.5, 0)     [0|127.5] "kPa"  Engine
+ SG_ EngineRPM        : 0|16@1+  (0.25, 0)     [0|16000] "rpm"  Engine
+ SG_ ThrottlePosition : 16|8@1+   (0.392, 0)    [0|100]   "%"    Engine
+ SG_ CoolantTemp      : 24|8@1+   (1.8, -40)    [-40|419] "°F"   Engine
+ SG_ IntakeAirTemp    : 32|8@1+   (1.8, -40)    [-40|419] "°F"   Engine
+ SG_ EngineLoad       : 40|8@1+   (0.392, 0)    [0|100]   "%"    Engine
+ SG_ MAP              : 48|8@1+   (0.5, 0)      [0|127.5] "kPa"  Engine
+ SG_ VTECActive       : 56|1@1+   (1, 0)        [0|1]     ""     Engine
 
 BO_ 257 PowertrainInfo: 8 Engine
- SG_ EngineCoolantTemp2 : 0|8@1+   (1.8, -40)  [-40|419] "°F"   Engine
- SG_ FuelLevel          : 16|8@1+  (0.392, 0)  [0|100]   "%"    Engine
+ SG_ EngineCoolantTemp2 : 0|8@1+   (1.8, -40)   [-40|419] "°F"   Engine
+ SG_ FuelLevel          : 16|8@1+  (0.392, 0)   [0|100]   "%"    Engine
  SG_ FuelTrimShort      : 24|8@1+  (0.78125, -100) [-100|100] "%" Engine
  SG_ FuelTrimLong       : 32|8@1+  (0.78125, -100) [-100|100] "%" Engine
+ SG_ AFRatio            : 40|8@1+  (0.1, 10)    [10|35.5] "A/F"  Engine
 
 
 /* ================================================
-   TRANSMISSION
+   AUTOMATIC TRANSMISSION
    ================================================ */
-BO_ 512 TransmissionData: 8 Transmission
- SG_ GearPosition       : 0|4@1+  (1, 0) [0|15] "" Transmission
- SG_ ShiftPosition      : 4|4@1+  (1, 0) [0|15] "" Transmission
- SG_ OutputShaftSpeed   : 8|16@1+ (0.25, 0) [0|16383] "rpm" Transmission
- SG_ TorqueConverterSlip: 24|8@1+ (2, 0)  [0|510]  "rpm" Transmission
+BO_ 512 TransmissionData: 8 TCM
+ SG_ GearPosition          : 0|4@1+  (1, 0)  [0|15] "" TCM
+ SG_ ShiftPosition         : 4|4@1+  (1, 0)  [0|15] "" TCM
+ SG_ OutputShaftSpeed      : 8|16@1+ (0.25, 0) [0|16383] "rpm" TCM
+ SG_ TorqueConverterLockup : 24|1@1+ (1, 0)  [0|1]  "" TCM
+ SG_ ATF_Temperature       : 32|8@1+ (1.0, -40) [-40|215] "°F" TCM
+ SG_ ShiftSolenoidA        : 40|1@1+ (1, 0)  [0|1]  "" TCM
+ SG_ ShiftSolenoidB        : 41|1@1+ (1, 0)  [0|1]  "" TCM
+ SG_ ShiftSolenoidC        : 42|1@1+ (1, 0)  [0|1]  "" TCM
+ SG_ LockupSolenoid        : 43|1@1+ (1, 0)  [0|1]  "" TCM
+
+
+/* ================================================
+   REAL TIME AWD (DUAL PUMP SYSTEM) - CR-V SPECIFIC
+   ================================================ */
+BO_ 640 RealTimeAWDStatus: 8 AWD
+ SG_ AWD_Engaged           : 0|1@1+  (1, 0) [0|1]   "" AWD
+ SG_ RearDifferentialLock  : 1|1@1+  (1, 0) [0|1]   "" AWD
+ SG_ AWD_ClutchDuty        : 8|8@1+  (0.392, 0) [0|100] "%" AWD
+ SG_ RearWheelSpeedDiff    : 16|8@1+ (0.5, 0) [0|127.5] "mph diff" AWD
+ SG_ AWD_PumpDuty          : 24|8@1+ (0.392, 0) [0|100] "%" AWD
+ SG_ RearDiffFluidTemp     : 32|8@1+ (1.0, -40) [-40|215] "°F" AWD
+ SG_ AWD_SystemFault       : 40|1@1+ (1, 0) [0|1]   "" AWD
+ SG_ AWD_OverheatWarning   : 41|1@1+ (1, 0) [0|1]   "" AWD
+ SG_ AWD_Mode              : 48|2@1+ (1, 0) [0|3]   "" AWD   /* 0=Normal, 1=Engaged, 2=Locked, 3=Error */
+
+
+BO_ 641 AWD_Conditions: 8 AWD
+ SG_ FrontWheelSlipDetected : 0|1@1+ (1, 0) [0|1] "" AWD
+ SG_ RearEngagementRequested : 1|1@1+ (1, 0) [0|1] "" AWD
+ SG_ AWD_Inhibit           : 2|1@1+ (1, 0) [0|1] "" AWD
+ SG_ AWD_InhibitReason     : 8|8@1+ (1, 0) [0|255] "" AWD
 
 
 /* ================================================
@@ -45,7 +74,7 @@ BO_ 768 VehicleData: 8 Cluster
 
 
 /* ================================================
-   ABS / BRAKE SYSTEM
+   ABS / VSA
    ================================================ */
 BO_ 1024 ABSData: 8 ABS
  SG_ BrakePedalPressed : 0|1@1+ (1, 0) [0|1] "" ABS
@@ -56,41 +85,62 @@ BO_ 1024 ABSData: 8 ABS
 
 
 /* ================================================
-   INSTRUMENT CLUSTER / GAUGES
+   INSTRUMENT CLUSTER
    ================================================ */
 BO_ 896 ClusterData: 8 Cluster
- SG_ Odometer       : 0|24@1+ (0.1, 0)     [0|1677721] "miles" Cluster
- SG_ TripA          : 24|16@1+ (0.1, 0)    [0|6553.5]  "miles" Cluster
- SG_ TripB          : 40|16@1+ (0.1, 0)    [0|6553.5]  "miles" Cluster
- SG_ OutsideTemp    : 56|8@1+  (1.0, -40)   [-40|215]   "°F"    Cluster
+ SG_ Odometer    : 0|24@1+ (0.1, 0)    [0|1677721] "miles" Cluster
+ SG_ TripA       : 24|16@1+ (0.1, 0)   [0|6553.5]  "miles" Cluster
+ SG_ TripB       : 40|16@1+ (0.1, 0)   [0|6553.5]  "miles" Cluster
+ SG_ OutsideTemp : 56|8@1+  (1.0, -40) [-40|215]   "°F"    Cluster
 
 
 /* ================================================
-   BODY / DOORS / LIGHTS / SECURITY
+   BODY CONTROL (Doors, Windows, Lights, Wipers)
    ================================================ */
-BO_ 1296 BodyData: 8 Cluster
- SG_ DoorOpenDriver      : 0|1@1+ (1, 0) [0|1] "" Cluster
- SG_ DoorOpenPassenger   : 1|1@1+ (1, 0) [0|1] "" Cluster
- SG_ DoorOpenRearLeft    : 2|1@1+ (1, 0) [0|1] "" Cluster
- SG_ DoorOpenRearRight   : 3|1@1+ (1, 0) [0|1] "" Cluster
- SG_ TrunkOpen           : 4|1@1+ (1, 0) [0|1] "" Cluster
- SG_ HoodOpen            : 5|1@1+ (1, 0) [0|1] "" Cluster
- SG_ HeadlightsOn        : 8|1@1+ (1, 0) [0|1] "" Cluster
- SG_ ParkingLightsOn     : 9|1@1+ (1, 0) [0|1] "" Cluster
- SG_ LeftTurnSignal      : 10|1@1+ (1, 0) [0|1] "" Cluster
- SG_ RightTurnSignal     : 11|1@1+ (1, 0) [0|1] "" Cluster
+BO_ 1296 BodyData: 8 Body
+ SG_ DoorOpenDriver      : 0|1@1+ (1, 0) [0|1] "" Body
+ SG_ DoorOpenPassenger   : 1|1@1+ (1, 0) [0|1] "" Body
+ SG_ DoorOpenRearLeft    : 2|1@1+ (1, 0) [0|1] "" Body
+ SG_ DoorOpenRearRight   : 3|1@1+ (1, 0) [0|1] "" Body
+ SG_ TrunkOpen           : 4|1@1+ (1, 0) [0|1] "" Body
+ SG_ HoodOpen            : 5|1@1+ (1, 0) [0|1] "" Body
 
-BO_ 1300 SecurityStatus: 8 Security
- SG_ KeyInIgnition       : 0|1@1+ (1, 0) [0|1] "" Security
- SG_ ImmobilizerOK       : 1|1@1+ (1, 0) [0|1] "" Security
- SG_ AlarmArmed          : 2|1@1+ (1, 0) [0|1] "" Security
- SG_ AlarmTriggered      : 3|1@1+ (1, 0) [0|1] "" Security
- SG_ DoorLockedDriver    : 4|1@1+ (1, 0) [0|1] "" Security
- SG_ DoorLockedPassenger : 5|1@1+ (1, 0) [0|1] "" Security
+ SG_ DriverWindowDown    : 8|1@1+ (1, 0) [0|1] "" Body
+ SG_ PassengerWindowDown : 9|1@1+ (1, 0) [0|1] "" Body
+ SG_ RearLeftWindowDown  : 10|1@1+ (1, 0) [0|1] "" Body
+ SG_ RearRightWindowDown : 11|1@1+ (1, 0) [0|1] "" Body
+
+ SG_ HeadlightsOn        : 16|1@1+ (1, 0) [0|1] "" Body
+ SG_ ParkingLightsOn     : 17|1@1+ (1, 0) [0|1] "" Body
+ SG_ LeftTurnSignal      : 18|1@1+ (1, 0) [0|1] "" Body
+ SG_ RightTurnSignal     : 19|1@1+ (1, 0) [0|1] "" Body
+ SG_ WiperStatus         : 20|2@1+ (1, 0) [0|3] "" Body
 
 
 /* ================================================
-   VEHICLE CONDITIONS / INHIBITS (very useful)
+   SECURITY / IMMOBILIZER
+   ================================================ */
+BO_ 1300 SecurityStatus: 8 Security
+ SG_ KeyInIgnition    : 0|1@1+ (1, 0) [0|1] "" Security
+ SG_ ImmobilizerOK    : 1|1@1+ (1, 0) [0|1] "" Security
+ SG_ AlarmArmed       : 2|1@1+ (1, 0) [0|1] "" Security
+ SG_ AlarmTriggered   : 3|1@1+ (1, 0) [0|1] "" Security
+ SG_ DoorLockedDriver : 4|1@1+ (1, 0) [0|1] "" Security
+
+
+/* ================================================
+   HVAC
+   ================================================ */
+BO_ 1450 HVACStatus: 8 HVAC
+ SG_ BlowerSpeed     : 0|4@1+ (1, 0) [0|15] "" HVAC
+ SG_ ModePosition    : 4|3@1+ (1, 0) [0|7]  "" HVAC   /* 0=Face, 1=Feet, 2=Defrost, etc. */
+ SG_ AC_Request      : 8|1@1+ (1, 0) [0|1] "" HVAC
+ SG_ Recirculation   : 9|1@1+ (1, 0) [0|1] "" HVAC
+ SG_ DesiredTemp     : 16|8@1+ (0.5, 0) [0|127.5] "°F" HVAC
+
+
+/* ================================================
+   VEHICLE CONDITIONS (very useful)
    ================================================ */
 BO_ 1400 VehicleConditions: 8 Cluster
  SG_ IgnitionOn        : 0|1@1+ (1, 0) [0|1] "" Cluster
@@ -98,7 +148,6 @@ BO_ 1400 VehicleConditions: 8 Cluster
  SG_ VehicleSpeedOK    : 2|1@1+ (1, 0) [0|1] "" Cluster
  SG_ BatteryVoltageOK  : 3|1@1+ (1, 0) [0|1] "" Cluster
  SG_ ParkBrakeApplied  : 4|1@1+ (1, 0) [0|1] "" Cluster
- SG_ DriverDoorClosed  : 5|1@1+ (1, 0) [0|1] "" Cluster
  SG_ AllDoorsClosed    : 6|1@1+ (1, 0) [0|1] "" Cluster
  SG_ LowFuelWarning    : 7|1@1+ (1, 0) [0|1] "" Cluster
 
@@ -106,23 +155,25 @@ BO_ 1400 VehicleConditions: 8 Cluster
 
 
 /* ================================================
-   COMMENTS (now actually visible thanks to improved parser)
+   COMMENTS - CR-V AWD Specific
    ================================================ */
 
-CM_ BO_ 513 "Main engine data - very common on 2001-2005 Hondas";
-CM_ SG_ 513 EngineRPM "Engine speed (raw value / 4)";
-CM_ SG_ 513 MAP "Manifold Absolute Pressure - very useful for diagnostics";
+CM_ BO_ 513 "K24A1 engine data - 2003 CR-V AWD";
+CM_ SG_ 513 VTECActive "i-VTEC engagement flag on K24A1";
 
-CM_ BO_ 512 "Transmission data including gear and slip";
+CM_ BO_ 512 "Automatic transmission data for 2003 CR-V. ATF temp is critical for diagnosis.";
+CM_ SG_ 512 ATF_Temperature "Automatic Transmission Fluid temperature - very important on these transmissions";
 
-CM_ BO_ 768 "Vehicle and individual wheel speeds from VSS/ABS";
+CM_ BO_ 640 "Real Time AWD (Dual Pump) system status. This is the heart of the CR-V AWD system.";
+CM_ SG_ 640 AWD_ClutchDuty "Rear differential clutch duty cycle - higher = more rear torque";
+CM_ SG_ 640 AWD_PumpDuty "Dual pump duty cycle";
+CM_ SG_ 640 RearDiffFluidTemp "Rear differential fluid temperature - overheating is a known issue on these";
+CM_ SG_ 640 AWD_Mode "Current operating mode of the Real Time AWD system";
 
-CM_ BO_ 1024 "ABS / VSA / brake system status";
+CM_ BO_ 641 "Inhibit and slip detection for the AWD system";
 
-CM_ BO_ 896 "Instrument cluster - mileage and basic gauges";
+CM_ BO_ 1296 "Body Control Module - doors, windows, exterior lighting, wipers";
 
-CM_ BO_ 1296 "Body module - doors, trunk, hood, exterior lights";
+CM_ BO_ 1450 "HVAC control status - useful for A/C and blend door diagnostics";
 
-CM_ BO_ 1300 "Security / Immobilizer / Alarm status - very handy for no-start issues";
-
-CM_ BO_ 1400 "General vehicle conditions and inhibit flags. Extremely useful when something refuses to work (A/C, roof on other cars, etc.)";
+CM_ BO_ 1400 "General vehicle preconditions. Extremely useful when diagnosing why something won't work.";

@@ -1,0 +1,264 @@
+import time
+import machine
+import os
+from machine import Pin, SPI
+from mcp2515 import MCP2515
+from mcp2515.constants import ERROR
+from dbc_engine import DBCEngine
+from send_can import send_single_message
+from wifi import WiFiManager
+from kline import KLine
+
+# ====================== COLORS ======================
+GREEN  = "\033[92m"
+RED    = "\033[91m"
+CYAN   = "\033[96m"
+YELLOW = "\033[93m"
+BOLD   = "\033[1m"
+RESET  = "\033[0m"
+
+# ====================== GLOBAL STATE ======================
+current_dbc = "none"
+
+wifi = WiFiManager()
+kline = KLine()
+
+# ====================== SETUP ======================
+print("\n" + BOLD + CYAN + "=== ESP32 Multi-Tool (Flipper Zero Style) ===" + RESET)
+print(YELLOW + "Version 0.1 - CAN + DBC + K-line + WiFi" + RESET)
+print(BOLD + "="*55 + RESET + "\n")
+
+print("Initializing hardware...")
+spi = SPI(1, baudrate=10000000, polarity=0, phase=0, sck=Pin(18), mosi=Pin(11), miso=Pin(9))
+cs = Pin(5, Pin.OUT)
+
+can = MCP2515(spi, cs)
+can.begin(bitrate=500000, clock=8000000)
+print(GREEN + "✅ MCP2515 ready" + RESET)
+
+dbc = DBCEngine()
+print(GREEN + "✅ DBC Engine ready" + RESET + "\n")
+
+# ====================== MENU ======================
+def get_wifi_status():
+    return GREEN + "w:$" + RESET if wifi.connected else YELLOW + "w:?" + RESET
+
+def get_dbc_status():
+    name = current_dbc
+    if len(name) > 22:
+        name = name[:19] + "..."
+    return YELLOW + "DBC:" + RESET + " " + name
+
+def show_menu():
+    wifi_stat = get_wifi_status()
+    dbc_stat = get_dbc_status()
+    
+    print("\n" + BOLD + CYAN + "╔══════════════════════════════════════════════════════╗" + RESET)
+    print(BOLD + CYAN + "║          ESP32 Multi-Tool          " + wifi_stat + "               ║" + RESET)
+    print(BOLD + CYAN + "╠══════════════════════════════════════════════════════╣" + RESET)
+    print(" 1. " + YELLOW + "Start CAN Listen (with DBC decode)" + RESET)
+    print(" 2. " + YELLOW + "Send single CAN message" + RESET)
+    print(" 3. " + YELLOW + "Print MCP2515 status" + RESET)
+    print(" 4. " + YELLOW + "Load DBC" + RESET)
+    print(" 5. " + YELLOW + "WiFi Connect / Status" + RESET)
+    print(" 6. " + YELLOW + "Reboot device" + RESET)
+    print(" 7. " + YELLOW + "ESP Status / Settings" + RESET)
+    print(" 8. " + YELLOW + "Volvo Diagnostic Mode (K-line + CAN)" + RESET)
+    print(" 9. " + YELLOW + "Start WebREPL (no password)" + RESET)
+    print(" 0. " + YELLOW + "Exit to REPL" + RESET)
+    print(BOLD + CYAN + "╚══════════════════════════════════════════════════════╝" + RESET)
+    print("   " + dbc_stat)
+    print(BOLD + CYAN + "="*55 + RESET)
+
+def main_menu():
+    global current_dbc
+    while True:
+        show_menu()
+        choice = input("\n" + BOLD + "→ " + RESET).strip()
+
+        if choice == "1":
+            can_listen_mode()
+        elif choice == "2":
+            send_single_message(can)
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "3":
+            can.print_status()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "4":
+            select_dbc()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "5":
+            wifi_connect_mode()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "6":
+            print(YELLOW + "Rebooting..." + RESET)
+            time.sleep_ms(500)
+            machine.reset()
+        elif choice == "7":
+            esp_status()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "8":
+            volvo_diagnostic_mode()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "9":
+            start_webrepl()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "0":
+            print(YELLOW + "Exiting to REPL..." + RESET)
+            break
+        else:
+            print(RED + "Invalid option." + RESET)
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+
+def select_dbc():
+    global current_dbc
+    try:
+        files = [f for f in os.listdir("dbc") if f.lower().endswith(".dbc")]
+        if not files:
+            print(RED + "No .dbc files found in dbc/ folder" + RESET)
+            return
+
+        print("\n" + BOLD + CYAN + "=== Available DBC Files ===" + RESET)
+        for i, f in enumerate(files, 1):
+            print(" " + str(i) + ". " + f)
+        print(" 0. Back")
+
+        choice = input("\n" + BOLD + "Select number: " + RESET).strip()
+        if choice == "0":
+            return
+
+        idx = int(choice) - 1
+        if 0 <= idx < len(files):
+            selected = files[idx]
+            print(YELLOW + "Loading " + selected + "..." + RESET)
+            with open("dbc/" + selected, "r") as f:
+                dbc.load_dbc(f.read())
+            current_dbc = selected
+            dbc.print_dbc_summary()
+            print(GREEN + "✓ Loaded: " + selected + RESET)
+        else:
+            print(RED + "Invalid choice" + RESET)
+    except Exception as e:
+        print(RED + "Error: " + str(e) + RESET)
+
+def wifi_connect_mode():
+    if wifi.connected:
+        wifi.status()
+        if input("\n" + YELLOW + "Disconnect? (y/n): " + RESET).lower() == "y":
+            wifi.disconnect()
+    else:
+        wifi.connect()
+
+def can_listen_mode():
+    print(f"\n{GREEN}=== CAN Listen Mode ==={RESET}")
+    
+    dbc_loaded = len(dbc.messages) > 0
+    if dbc_loaded:
+        print(f"{GREEN}DBC active: {current_dbc} ({len(dbc.messages)} messages){RESET}")
+        print(f"{CYAN}Showing decoded signals where available...{RESET}")
+    else:
+        print(f"{YELLOW}No DBC loaded — raw hex only{RESET}")
+    
+    print(f"{CYAN}Key ON → watch traffic. Ctrl+C to stop.{RESET}\n")
+
+    count = 0
+    try:
+        while True:
+            error, msg = can.recv()
+            if error == ERROR.OK and msg:
+                count += 1
+                ts = time.ticks_ms()
+                print(f"{CYAN}[{ts:>8}]{RESET} 0x{msg.can_id:03X}  DLC:{len(msg.data)}  Data: {msg.data.hex()}")
+
+                if dbc_loaded:
+                    decoded = dbc.decode(msg.can_id, msg.data)
+                    if decoded:
+                        print(f"    └── {decoded['message']}")
+                        for name, sig in decoded["signals"].items():
+                            print(f"        {name}: {sig['value']} {sig['unit']}")
+
+            time.sleep_ms(2)
+    except KeyboardInterrupt:
+        print(f"\n{YELLOW}Stopped. Total frames: {count}{RESET}")
+
+def volvo_diagnostic_mode():
+    print(f"\n{BOLD}{CYAN}=== Volvo Diagnostic Mode (K-line + CAN) ==={RESET}")
+    print("This will wake K-line → activate CEM relay → then start CAN listen\n")
+
+    try:
+        print("Waking up K-line...")
+        kline.wakeup()
+        time.sleep_ms(200)
+
+        print("Activating diagnostic relay in CEM...")
+        kline.activate_diagnostic_relay()
+        time.sleep_ms(300)
+
+        print(f"{GREEN}K-line ready. Starting CAN listen...{RESET}\n")
+        can_listen_mode()
+
+    except Exception as e:
+        print(f"{RED}Error: {e}{RESET}")
+
+def start_webrepl():
+    try:
+        import webrepl
+        webrepl.start()
+        print(f"{GREEN}WebREPL started!{RESET}")
+        print("Connect using: http://micropython.org/webrepl/")
+    except Exception as e:
+        print(f"{RED}Failed to start WebREPL: {e}{RESET}")
+
+def esp_status():
+    print("\n" + BOLD + CYAN + "=== ESP Status / Settings ===" + RESET)
+    
+    try:
+        import esp
+        print(f"Flash size: {esp.flash_size() // 1024 // 1024} MB")
+    except:
+        print("Flash size: Unknown")
+
+    try:
+        import os
+        stats = os.statvfs('/')
+        block_size = stats[0]
+        total_kb = (stats[2] * block_size) // 1024
+        free_kb  = (stats[3] * block_size) // 1024
+        used_kb  = total_kb - free_kb
+        print(f"Flash used: {used_kb} KB / {total_kb} KB")
+    except:
+        print("Flash used: Unknown")
+
+    try:
+        import gc
+        print(f"Free RAM: {gc.mem_free() // 1024} KB")
+    except:
+        print("Free RAM: Unknown")
+
+    try:
+        import esp32
+        temp = esp32.mcu_temperature()
+        print(f"MCU Temperature: {temp} °C")
+    except:
+        print("MCU Temperature: Not available")
+
+    print(f"CPU freq: {machine.freq() // 1000000} MHz")
+
+    try:
+        if wifi.wlan.isconnected():
+            rssi = wifi.wlan.status('rssi')
+            print(f"WiFi RSSI: {rssi} dBm")
+    except:
+        pass
+
+    try:
+        mac = wifi.wlan.config('mac')
+        print("WiFi MAC: " + ':'.join([f'{x:02X}' for x in mac]))
+    except:
+        pass
+
+    print(BOLD + "="*40 + RESET)
+
+# ====================== START ======================
+if __name__ == "__main__":
+    main_menu()

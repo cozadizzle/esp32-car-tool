@@ -1,4 +1,4 @@
-VERSION "2000 Volvo C70 Convertible - P2 Platform (Cleaned)"
+VERSION "2000-2001 Volvo C70 Convertible - P2 Platform (Practical Diagnostic Focus)"
 
 BS_:
     250000
@@ -6,47 +6,18 @@ BS_:
 BU_: Engine TCM ABS Cluster CEM CRM
 
 /* ================================================
-   ENGINE & POWERTRAIN
+   ENGINE & POWERTRAIN (kept for context)
    ================================================ */
 BO_ 512 EngineData1: 8 Engine
- SG_ EngineRPM        : 0|16@1+ (0.25, 0)      [0|16383]     "rpm"  Engine
- SG_ ThrottlePosition : 16|8@1+  (0.392, 0)    [0|100]       "%"    Engine
- SG_ CoolantTemp      : 24|8@1+  (1.8, -40)    [-40|419]     "°F"   Engine
- SG_ IntakeAirTemp    : 32|8@1+  (1.8, -40)    [-40|419]     "°F"   Engine
- SG_ EngineLoad       : 40|8@1+  (0.392, 0)    [0|100]       "%"    Engine
+ SG_ EngineRPM        : 0|16@1+ (0.25, 0)      [0|16383] "rpm"  Engine
+ SG_ ThrottlePosition : 16|8@1+  (0.392, 0)    [0|100]   "%"    Engine
+ SG_ CoolantTemp      : 24|8@1+  (1.8, -40)    [-40|419] "°F"   Engine
+ SG_ IntakeAirTemp    : 32|8@1+  (1.8, -40)    [-40|419] "°F"   Engine
+ SG_ EngineLoad       : 40|8@1+  (0.392, 0)    [0|100]   "%"    Engine
 
-
-/* ================================================
-   VEHICLE SPEED & CHASSIS
-   ================================================ */
 BO_ 640 VehicleSpeed: 8 Cluster
  SG_ VehicleSpeed : 0|16@1+ (0.00621371, 0) [0|158] "mph" Cluster
 
-
-/* ================================================
-   CONVERTIBLE TOP MODULE (CRM) - 2000 C70
-   ================================================ */
-BO_ 672 ConvertibleTopStatus: 8 CRM
- SG_ RoofState            : 0|4@1+ (1, 0)   [0|15]  "" CRM
- SG_ TopFullyOpen         : 4|1@1+ (1, 0)   [0|1]   "" CRM
- SG_ TopFullyClosed       : 5|1@1+ (1, 0)   [0|1]   "" CRM
- SG_ TonneauCoverClosed   : 6|1@1+ (1, 0)   [0|1]   "" CRM
- SG_ LatchLocked          : 7|1@1+ (1, 0)   [0|1]   "" CRM
- SG_ RoofInMotion         : 8|1@1+ (1, 0)   [0|1]   "" CRM
- SG_ MicroswitchFault     : 9|1@1+ (1, 0)   [0|1]   "" CRM
- SG_ PotentiometerFault   : 10|1@1+ (1, 0)  [0|1]   "" CRM
- SG_ HydraulicPumpFault   : 11|1@1+ (1, 0)  [0|1]   "" CRM
- SG_ RoofFaultCode        : 16|8@1+ (1, 0)  [0|255] "" CRM
-
-BO_ 673 ConvertibleTopCommand: 8 CRM
- SG_ RoofOpenRequest  : 0|1@1+ (1, 0) [0|1] "" CRM
- SG_ RoofCloseRequest : 1|1@1+ (1, 0) [0|1] "" CRM
- SG_ EmergencyStop    : 2|1@1+ (1, 0) [0|1] "" CRM
-
-
-/* ================================================
-   OTHER COMMON P2 SIGNALS
-   ================================================ */
 BO_ 768 ABSData: 8 ABS
  SG_ BrakePedalPressed : 0|1@1+ (1, 0) [0|1] "" ABS
 
@@ -55,9 +26,92 @@ BO_ 896 ClusterData: 8 Cluster
 
 
 /* ================================================
-   COMMENTS (for humans + future parser support)
+   CONVERTIBLE ROOF MODULE (CRM) - C70 FOCUS
    ================================================ */
-CM_ BO_ 672 "Convertible Roof Module (CRM) status - 2000 C70 Convertible";
-CM_ SG_ 672 RoofState "0=Unknown, 1=Open, 2=Closed, 3=MovingUp, 4=MovingDown, 5=Error, 6=Calibrating";
-CM_ SG_ 672 RoofFaultCode "Detailed fault code from roof module";
-CM_ BO_ 673 "Commands sent to roof module - use with caution";
+
+/* Main status message from the Convertible Roof Module.
+   This is the most important message for diagnosing roof issues. */
+BO_ 672 ConvertibleTopStatus: 8 CRM
+ SG_ RoofState             : 0|4@1+  (1, 0)   [0|15]  "" CRM
+ SG_ MovementDirection     : 4|2@1+  (1, 0)   [0|3]   "" CRM
+ SG_ MovementPhase         : 6|2@1+  (1, 0)   [0|3]   "" CRM
+
+ SG_ TopFullyOpen          : 8|1@1+  (1, 0)   [0|1]   "" CRM
+ SG_ TopFullyClosed        : 9|1@1+  (1, 0)   [0|1]   "" CRM
+ SG_ TonneauCoverClosed    : 10|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ LatchLocked           : 11|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ SideWindowsLowered    : 12|1@1+ (1, 0)   [0|1]   "" CRM
+
+ SG_ HydraulicPumpRunning  : 16|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ HydraulicPressureOK   : 17|1@1+ (1, 0)   [0|1]   "" CRM
+
+ SG_ MicroswitchFault      : 24|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ PotentiometerFault    : 25|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ HydraulicPumpFault    : 26|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ LatchFault            : 27|1@1+ (1, 0)   [0|1]   "" CRM
+ SG_ GeneralFault          : 28|1@1+ (1, 0)   [0|1]   "" CRM
+
+ SG_ FaultCode             : 32|8@1+ (1, 0)   [0|255] "" CRM
+ SG_ LastCommandResult     : 40|4@1+ (1, 0)   [0|15]  "" CRM
+ SG_ IgnitionStatus        : 44|2@1+ (1, 0)   [0|3]   "" CRM
+ SG_ VehicleSpeedInhibit   : 46|1@1+ (1, 0)   [0|1]   "" CRM
+
+ SG_ Reserved              : 48|16@1+ (1, 0)  [0|65535] "" CRM
+
+
+/* Commands sent to the roof module.
+   Be very careful with these — especially on a car with a broken roof. */
+BO_ 673 ConvertibleTopCommand: 8 CRM
+ SG_ RoofOpenRequest   : 0|1@1+ (1, 0) [0|1] "" CRM
+ SG_ RoofCloseRequest  : 1|1@1+ (1, 0) [0|1] "" CRM
+ SG_ EmergencyStop     : 2|1@1+ (1, 0) [0|1] "" CRM
+ SG_ CalibrateRequest  : 3|1@1+ (1, 0) [0|1] "" CRM
+ SG_ DiagnosticMode    : 4|1@1+ (1, 0) [0|1] "" CRM
+
+
+/* Roof inhibit / precondition status.
+   Very useful when the roof refuses to move. */
+BO_ 674 ConvertibleTopConditions: 8 CRM
+ SG_ IgnitionOn            : 0|1@1+ (1, 0) [0|1] "" CRM
+ SG_ EngineRunning         : 1|1@1+ (1, 0) [0|1] "" CRM
+ SG_ VehicleSpeedOK        : 2|1@1+ (1, 0) [0|1] "" CRM
+ SG_ DoorsClosed           : 3|1@1+ (1, 0) [0|1] "" CRM
+ SG_ TrunkClosed           : 4|1@1+ (1, 0) [0|1] "" CRM
+ SG_ BatteryVoltageOK      : 5|1@1+ (1, 0) [0|1] "" CRM
+ SG_ ParkBrakeApplied      : 6|1@1+ (1, 0) [0|1] "" CRM
+ SG_ TemperatureOK         : 7|1@1+ (1, 0) [0|1] "" CRM
+
+ SG_ InhibitFlags          : 8|8@1+ (1, 0) [0|255] "" CRM
+ SG_ LastInhibitReason     : 16|8@1+ (1, 0) [0|255] "" CRM
+
+
+/* Extended diagnostic data from the roof module.
+   Good for deeper troubleshooting once you can get the module talking. */
+BO_ 675 ConvertibleTopDiagnostics: 8 CRM
+ SG_ PumpRunTime_ms        : 0|16@1+ (1, 0) [0|65535] "ms" CRM
+ SG_ PumpCurrent           : 16|8@1+ (0.1, 0) [0|25.5] "A" CRM
+ SG_ PositionSensorValue   : 24|16@1+ (1, 0) [0|65535] "" CRM
+ SG_ InternalErrorCode     : 40|8@1+ (1, 0) [0|255] "" CRM
+ SG_ OperatingCycles       : 48|16@1+ (1, 0) [0|65535] "" CRM
+
+
+/* ================================================
+   COMMENTS - Now actually used by the improved parser
+   ================================================ */
+
+CM_ BO_ 672 "Primary status from Convertible Roof Module (CRM). Most important message for roof diagnostics.";
+CM_ SG_ 672 RoofState "0=Unknown, 1=FullyOpen, 2=FullyClosed, 3=Opening, 4=Closing, 5=Error, 6=Calibrating, 7=ServiceMode";
+CM_ SG_ 672 MovementDirection "0=None, 1=Opening, 2=Closing";
+CM_ SG_ 672 MovementPhase "0=Idle, 1=Initial, 2=MainMovement, 3=FinalLatching";
+CM_ SG_ 672 FaultCode "Module-specific fault code. Capture these when the roof fails.";
+CM_ SG_ 672 LastCommandResult "0=Success, 1=Failed, 2=Inhibited, 3=Timeout, 4=Aborted";
+CM_ SG_ 672 VehicleSpeedInhibit "1 = Roof movement blocked because car is moving";
+
+CM_ BO_ 673 "Commands you can send to the CRM. Use with extreme caution.";
+CM_ SG_ 673 DiagnosticMode "Puts the module into a more talkative diagnostic state (may be required)";
+
+CM_ BO_ 674 "Preconditions and inhibit flags. Extremely useful when the roof won't move at all.";
+CM_ SG_ 674 InhibitFlags "Bitfield of why the roof is currently inhibited";
+CM_ SG_ 674 LastInhibitReason "Last reason the module refused a movement command";
+
+CM_ BO_ 675 "Extended diagnostic data. Very valuable once you establish good communication with the CRM.";

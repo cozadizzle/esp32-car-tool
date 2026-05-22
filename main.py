@@ -53,9 +53,12 @@ def get_dbc_status():
 def show_menu():
     wifi_stat = get_wifi_status()
     dbc_stat = get_dbc_status()
-    
+    log_stat = ""
+    if can_logger.logger.logging:
+        log_stat = " " + GREEN + "[LOG]" + RESET
+
     print("\n" + BOLD + CYAN + "╔══════════════════════════════════════════════════════╗" + RESET)
-    print(BOLD + CYAN + "║          ESP32 Multi-Tool          " + wifi_stat + "               ║" + RESET)
+    print(BOLD + CYAN + "║          ESP32 Multi-Tool          " + wifi_stat + log_stat + "          ║" + RESET)
     print(BOLD + CYAN + "╠══════════════════════════════════════════════════════╣" + RESET)
     print(" 1. " + YELLOW + "Start CAN Listen (with DBC decode)" + RESET)
     print(" 2. " + YELLOW + "Send single CAN message" + RESET)
@@ -71,6 +74,9 @@ def show_menu():
     print("12. " + YELLOW + "Stop Logging & Save" + RESET)
     print("13. " + YELLOW + "List saved CAN logs" + RESET)
     print("14. " + YELLOW + "Dump log to terminal" + RESET)
+    print("15. " + YELLOW + "Start Background Logging (raw)" + RESET)
+    print("16. " + YELLOW + "Start Background Logging (with DBC)" + RESET)
+    print("17. " + YELLOW + "Feed background logger (quick poll)" + RESET)
     print(" 0. " + YELLOW + "Exit to REPL" + RESET)
     print(BOLD + CYAN + "╚══════════════════════════════════════════════════════╝" + RESET)
     print("   " + dbc_stat)
@@ -124,6 +130,15 @@ def main_menu():
         elif choice == "14":
             dump_specific_log()
             input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "15":
+            start_background_logging(decode=False)
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "16":
+            start_background_logging(decode=True)
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "17":
+            feed_background_logger()
+            # No pause - let user spam it quickly
         elif choice == "0":
             print(YELLOW + "Exiting to REPL..." + RESET)
             break
@@ -342,6 +357,43 @@ def dump_specific_log():
         print("\n--- Log contents ---\n")
         can_logger.dump_log(fname)
         print("\n--- End of log ---\n")
+
+
+def start_background_logging(decode=True):
+    """Start the logger but return to the menu immediately (no live printing)."""
+    if decode and len(dbc.messages) == 0:
+        print(RED + "No DBC loaded! Load a DBC first (option 4)." + RESET)
+        return
+
+    print(YELLOW + "Starting background CAN logging..." + RESET)
+
+    if decode:
+        can_logger.start(can, dbc_engine=dbc, decode=True)
+    else:
+        can_logger.start(can, dbc_engine=None, decode=False)
+
+    print(GREEN + "Background logging active. Use option 17 to feed frames." + RESET)
+    print("You can now use other menu options while logging runs.")
+
+
+def feed_background_logger(count=400):
+    """Quickly poll the CAN bus and feed the active logger without printing much."""
+    if not can_logger.logger.logging:
+        print(RED + "No logging session is active. Start one with 15 or 16 first." + RESET)
+        return
+
+    print(YELLOW + f"Feeding logger with up to {count} frames..." + RESET)
+    received = 0
+    for _ in range(count):
+        error, msg = can.recv()
+        if error == ERROR.OK and msg:
+            can_logger.log_frame(error, msg)
+            received += 1
+        # Small delay to not hammer the bus too hard
+        if received % 50 == 0:
+            time.sleep_ms(1)
+
+    print(GREEN + f"  Fed {received} frames to logger." + RESET)
 
 
 # ====================== START ======================

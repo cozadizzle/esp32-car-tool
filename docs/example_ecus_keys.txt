@@ -1,0 +1,35 @@
+# Example ECU Key File for Honda Security Access (0x27)
+#
+# Format:
+#   ECU_ID|Key1|Key2|Key3
+#
+# - ECU_ID: The calibration/ECU ID string reported by the PCM (often seen in ReadDataByIdentifier responses)
+# - Key1, Key2, Key3: 16-bit values in hexadecimal (4 hex digits each)
+#
+# This format is based on the public ECUS_KEYS.txt used by HondaReflashTool.
+#
+# Usage in code:
+#
+#     from honda_diagnostics import HondaSecurity
+#
+#     security = HondaSecurity()
+#     with open("docs/example_ecus_keys.txt") as f:
+#         security.load_keys_from_text(f.read())
+#
+#     key = security.calculate_key(seed, level=0x01, ecu_id="YOUR-ECU-ID-HERE")
+#
+# Notes:
+# - Real keys are specific to each ECU part number + calibration.
+# - For 2003-era K-series (especially CR-V AWD), the 0x27 0x01 algorithm is the most relevant.
+# - These example entries are placeholders. Replace them with real values once obtained.
+#
+# Example placeholder entries (replace with real data):
+
+# 2003 CR-V AWD example (PLACEHOLDER - not real keys)
+37820-PPA-A52|0000|0000|0000
+
+# Another common pattern seen in public research
+1K001-R9C-A530|1222|0818|0223
+
+# You can add more entries below as you discover or capture them.
+# The lookup supports prefix matching, so partial ECU IDs often work.

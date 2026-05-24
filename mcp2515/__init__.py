@@ -146,10 +146,13 @@ class MCP2515:
                     extended = False
 
                 dlc = self._read_register(RXB.DLC[i]) & 0x0F
-                data = bytes([self._read_register(RXB.D0[i] + j) for j in range(min(dlc, 8))])
+                dlc = min(dlc, 8)
+                data = bytearray(dlc)
+                for j in range(dlc):
+                    data[j] = self._read_register(RXB.D0[i] + j)
 
                 self._modify_register(RXB.CTRL[i], 0x01, 0x00)
-                return ERROR.OK, CANMessage(can_id, data, extended)
+                return ERROR.OK, CANMessage(can_id, bytes(data), extended)  # bytes() here is cheap since we control the size
 
         return ERROR.NOMESSAGE, None
 

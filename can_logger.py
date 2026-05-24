@@ -128,17 +128,15 @@ class CANLogger:
             dlc = len(msg.data)
             data_hex = msg.data.hex() if dlc > 0 else ""
 
+            # Build line more efficiently to reduce temporary strings
             line = "[{:08d}] {:03X} {}  {}".format(rel_ms, can_id, dlc, data_hex)
 
-            # Add decoded output if available
             if self.decode_enabled and self.dbc:
-                decoded = self.dbc.decode(can_id, msg.data)
+                # Use minimal decode on ESP32 to reduce memory allocations in hot path
+                decoded = self.dbc.decode(can_id, msg.data, minimal=True)
                 if decoded:
-                    line += "  | {}".format(decoded.get("message", ""))
-                    for sig_name, sig in decoded.get("signals", {}).items():
-                        val = sig.get("value")
-                        unit = sig.get("unit", "")
-                        line += "  {}:{}{}".format(sig_name, val, unit)
+                    parts = [f"{k}:{v}" for k, v in decoded.items()]
+                    line += "  | " + " ".join(parts)
 
             self.file.write(line + "\n")
 

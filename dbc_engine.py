@@ -173,12 +173,27 @@ class DBCEngine:
     # DECODING
     # ------------------------------------------------------------------
 
-    def decode(self, msg_id: int, data: bytes):
-        """Decode a CAN message. Improved Motorola handling."""
+    def decode(self, msg_id: int, data: bytes, minimal=False):
+        """
+        Decode a CAN message.
+
+        If minimal=True, returns a simpler dict with less allocation
+        (useful in hot logging paths on memory-constrained devices).
+        """
         if msg_id not in self.messages:
             return None
 
         msg = self.messages[msg_id]
+
+        if minimal:
+            result = {}
+            for name, sig in msg.signals.items():
+                raw = self._extract_raw_value(data, sig)
+                value = raw * sig.scale + sig.offset
+                result[name] = round(value, 3)
+            return result
+
+        # Full featured (default)
         result = {
             "message": msg.name,
             "id": hex(msg_id),
@@ -188,7 +203,6 @@ class DBCEngine:
 
         for name, sig in msg.signals.items():
             raw = self._extract_raw_value(data, sig)
-
             value = raw * sig.scale + sig.offset
 
             result["signals"][name] = {

@@ -160,9 +160,9 @@ class ISOTP:
         """
         Receive a full ISO-TP message.
         Returns the reassembled payload or None on timeout/error.
-        Properly handles flow control and block size on the receiver side.
+        Reuses internal buffer to reduce allocations.
         """
-        self._rx_buffer = bytearray()
+        self._rx_buffer.clear()
         self._rx_expected_length = 0
         self._rx_next_seq = 0
         start = time.ticks_ms()
@@ -182,16 +182,14 @@ class ISOTP:
 
             if frame_type == SF:
                 length = data[0] & 0x0F
-                payload = data[1:1 + length]
-                return bytes(payload)
+                return bytes(data[1:1 + length])
 
             elif frame_type == FF:
                 self._rx_expected_length = ((data[0] & 0x0F) << 8) | data[1]
-                self._rx_buffer = bytearray(data[2:])
+                self._rx_buffer[:] = data[2:]   # Reuse buffer
                 self._rx_next_seq = 1
                 frames_since_fc = 0
 
-                # Send initial Flow Control
                 self._send_flow_control(FC_CONTINUE, self.block_size, int(self.st_min))
                 continue
 
@@ -206,9 +204,10 @@ class ISOTP:
                 frames_since_fc += 1
 
                 if len(self._rx_buffer) >= self._rx_expected_length:
-                    return bytes(self._rx_buffer[:self._rx_expected_length])
+                    result = bytes(self._rx_buffer[:self._rx_expected_length])
+                    self._rx_buffer.clear()  # Free memory after use
+                    return result
 
-                # Send Flow Control when block is complete
                 if self.block_size > 0 and frames_since_fc >= self.block_size:
                     self._send_flow_control(FC_CONTINUE, self.block_size, int(self.st_min))
                     frames_since_fc = 0

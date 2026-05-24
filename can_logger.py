@@ -13,6 +13,7 @@ Usage:
 
 import time
 import os
+import gc
 
 class CANLogger:
     def __init__(self):
@@ -108,6 +109,9 @@ class CANLogger:
         self.logging = False
         self.decode_enabled = False
         self.dbc = None
+
+        # High impact, low effort: help with memory fragmentation after long logs
+        gc.collect()
 
     def log_frame(self, error, msg):
         """

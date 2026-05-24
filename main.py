@@ -395,6 +395,10 @@ def feed_background_logger(count=400):
 
     print(GREEN + f"  Fed {received} frames to logger." + RESET)
 
+    # High impact, low effort memory management on ESP32
+    import gc
+    gc.collect()
+
 
 # ====================== START ======================
 if __name__ == "__main__":

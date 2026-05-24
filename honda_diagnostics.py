@@ -1,6 +1,8 @@
 """
 Honda Diagnostics Module
-Foundation for deeper ECU communication on 2003-era K-series vehicles.
+Foundation for deeper ECU communication on 2003-era K-series vehicles (K20/K24).
+
+Target: 2003 Honda CR-V AWD (K24A1 PCM)
 
 Long-term goals:
 - Establish diagnostic sessions
@@ -9,22 +11,45 @@ Long-term goals:
 - Calibration (fuel map) access
 - Eventually bootloader / flash operations
 
-This is currently scaffolding. Most functions are placeholders or basic building blocks.
+This module is being actively developed alongside research into dumping and
+reverse engineering the PCM.
 """
 
 from mcp2515 import CANMessage
 from mcp2515.constants import ERROR
 import time
 
-# Common Honda diagnostic services (2000s K-series era)
-# These are starting points — real values often vary by ECU
-DIAG_SESSION_DEFAULT          = 0x10
-DIAG_SESSION_PROGRAMMING      = 0x10  # or extended sessions on some ECUs
-SECURITY_ACCESS_REQUEST_SEED  = 0x27
-SECURITY_ACCESS_SEND_KEY      = 0x27
-READ_MEMORY_BY_ADDRESS        = 0x23
-WRITE_MEMORY_BY_ADDRESS       = 0x3D
-ROUTINE_CONTROL               = 0x31
+# ============================================================
+# DIAGNOSTIC SERVICE IDS (Common on early 2000s Honda ECUs)
+# ============================================================
+SERVICE_START_DIAGNOSTIC_SESSION = 0x10
+SERVICE_ECU_RESET                = 0x11
+SERVICE_READ_DATA_BY_IDENTIFIER  = 0x1A   # or 0x22 on some
+SERVICE_READ_MEMORY_BY_ADDRESS   = 0x23
+SERVICE_SECURITY_ACCESS          = 0x27
+SERVICE_WRITE_DATA_BY_IDENTIFIER = 0x2E
+SERVICE_ROUTINE_CONTROL          = 0x31
+SERVICE_WRITE_MEMORY_BY_ADDRESS  = 0x3D
+SERVICE_TESTER_PRESENT           = 0x3E
+
+# Common Negative Response Codes (NRC)
+NRC_GENERAL_REJECT               = 0x10
+NRC_SERVICE_NOT_SUPPORTED        = 0x11
+NRC_SUBFUNCTION_NOT_SUPPORTED    = 0x12
+NRC_INCORRECT_MESSAGE_LENGTH     = 0x13
+NRC_CONDITIONS_NOT_CORRECT       = 0x22
+NRC_REQUEST_SEQUENCE_ERROR       = 0x24
+NRC_REQUEST_OUT_OF_RANGE         = 0x31
+NRC_SECURITY_ACCESS_DENIED       = 0x33
+NRC_INVALID_KEY                  = 0x35
+NRC_EXCEEDED_NUMBER_OF_ATTEMPTS  = 0x36
+NRC_REQUIRED_TIME_DELAY_NOT_EXPIRED = 0x37
+
+# ============================================================
+# SESSION TYPES (seen on K-series ECUs)
+# ============================================================
+SESSION_DEFAULT                  = 0x01
+SESSION_PROGRAMMING              = 0x02   # Often required for deeper access on 2003-era ECUs
 
 
 class HondaDiagnosticSession:
@@ -81,29 +106,50 @@ class HondaDiagnosticSession:
         return None
 
     def _parse_response(self, data):
-        """Basic positive/negative response parsing."""
-        if not data:
+        """Parse a diagnostic response into a structured dict."""
+        if not data or len(data) == 0:
             return None
 
         sid = data[0]
 
-        # Positive response = request SID + 0x40
-        if len(data) > 0:
-            if sid >= 0x40:
-                return {
-                    "type": "positive",
-                    "sid": sid - 0x40,
-                    "data": data[1:]
-                }
-            elif sid == 0x7F:  # Negative response
+        if sid == 0x7F:  # Negative Response
+            if len(data) >= 3:
                 return {
                     "type": "negative",
-                    "request_sid": data[1] if len(data) > 1 else 0,
-                    "nrc": data[2] if len(data) > 2 else 0,
+                    "request_sid": data[1],
+                    "nrc": data[2],
+                    "nrc_name": self._nrc_to_string(data[2]),
                     "raw": data
                 }
+            return {"type": "negative", "raw": data}
+
+        # Positive response (SID + 0x40)
+        if sid >= 0x40:
+            return {
+                "type": "positive",
+                "sid": sid - 0x40,
+                "data": data[1:],
+                "raw": data
+            }
 
         return {"type": "raw", "data": data}
+
+    def _nrc_to_string(self, nrc):
+        """Convert a Negative Response Code to a readable string."""
+        nrc_map = {
+            NRC_GENERAL_REJECT: "General Reject",
+            NRC_SERVICE_NOT_SUPPORTED: "Service Not Supported",
+            NRC_SUBFUNCTION_NOT_SUPPORTED: "Subfunction Not Supported",
+            NRC_INCORRECT_MESSAGE_LENGTH: "Incorrect Message Length",
+            NRC_CONDITIONS_NOT_CORRECT: "Conditions Not Correct",
+            NRC_REQUEST_SEQUENCE_ERROR: "Request Sequence Error",
+            NRC_REQUEST_OUT_OF_RANGE: "Request Out of Range",
+            NRC_SECURITY_ACCESS_DENIED: "Security Access Denied",
+            NRC_INVALID_KEY: "Invalid Key",
+            NRC_EXCEEDED_NUMBER_OF_ATTEMPTS: "Exceeded Number of Attempts",
+            NRC_REQUIRED_TIME_DELAY_NOT_EXPIRED: "Required Time Delay Not Expired",
+        }
+        return nrc_map.get(nrc, f"Unknown (0x{nrc:02X})")
 
     # ------------------------------------------------------------------
     # HIGH-LEVEL DIAGNOSTIC SERVICES
@@ -191,14 +237,40 @@ class HondaDiagnosticSession:
         resp = self.send_diagnostic_request(0x22, data=bytes([did >> 8, did & 0xFF]))
         return resp
 
-    def read_memory_by_address(self, address, length):
+    def tester_present(self, response_required=True):
+        """
+        Send Tester Present to keep the diagnostic session alive.
+        Should be called periodically during long operations.
+        """
+        subfunction = 0x01 if response_required else 0x80  # 0x80 = no response
+        resp = self.send_diagnostic_request(SERVICE_TESTER_PRESENT, subfunction=subfunction)
+        return resp is not None and resp.get("type") == "positive"
+
+    def read_memory_by_address(self, address, length, address_format=3):
         """
         Read memory from the ECU.
-        Format of address/length can vary between ECUs.
+
+        address_format:
+            2 = 16-bit address + 8-bit length (common on some ECUs)
+            3 = 24-bit address + 8-bit length (seen on some K-series)
+            4 = 32-bit address + 16-bit length
+
+        This is highly ECU-dependent. You will likely need to experiment
+        or reverse the exact format from a real tool or firmware.
         """
-        print("[HondaDiag] ReadMemoryByAddress @ 0x{:X} (len={})".format(address, length))
-        # Placeholder – real format depends on the specific ECU
-        return None
+        print(f"[HondaDiag] ReadMemoryByAddress @ 0x{address:X} (len={length})")
+
+        # Example format (adjust based on your ECU)
+        if address_format == 3:
+            addr_bytes = address.to_bytes(3, 'big')
+            len_byte = length.to_bytes(1, 'big')
+            data = addr_bytes + len_byte
+        else:
+            # Fallback simple format
+            data = address.to_bytes(4, 'big') + length.to_bytes(2, 'big')
+
+        resp = self.send_diagnostic_request(SERVICE_READ_MEMORY_BY_ADDRESS, data=data)
+        return resp
 
     # ====================== SECURITY ACCESS ======================
 
@@ -234,46 +306,26 @@ class HondaDiagnosticSession:
         key = self._calculate_key(seed, level)
         return self.send_key(key, level)
 
-    def _calculate_key(self, seed, level):
-        """
-        Placeholder for the real seed-to-key algorithm.
-        This is ECU and model year specific.
-        For 2003 K-series ECUs this is often a relatively simple but obfuscated algorithm.
-        """
-        print("[HondaDiag] WARNING: Using placeholder key calculation")
-        # Real implementation goes here once researched / captured
-        return b"\x00\x00\x00\x00"
-
-    # ====================== MEMORY ACCESS ======================
-
-    def read_memory(self, address, length):
-        """
-        Read memory from the ECU.
-        Used for dumping calibration, RAM, etc.
-        """
-        print("[HondaDiag] Read memory request @ 0x{:X} ({} bytes)".format(address, length))
-        # Placeholder
-        return None
-
-    def write_memory(self, address, data):
-        """
-        Write memory (very dangerous without proper understanding).
-        """
-        print("[HondaDiag] Write memory request @ 0x{:X} ({} bytes)".format(address, len(data)))
-        # Placeholder - do not use until we have proper safety + checksum handling
-        return False
-
-
 # ====================== HELPER FUNCTIONS ======================
 
 def is_honda_ecu_address(can_id):
     """Quick check if an ID looks like a Honda diagnostic address."""
-    return can_id in (0x7E0, 0x7E8, 0x7DF)  # Common Honda diag addresses
+    return can_id in (0x7E0, 0x7E8, 0x7DF)
 
 
 # ====================== EXAMPLE USAGE ======================
 #
 # from honda_diagnostics import HondaDiagnosticSession
+#
+# diag = HondaDiagnosticSession(can)
+#
+# if diag.start_diagnostic_session(SESSION_PROGRAMMING):
+#     if diag.unlock_pcm(level=0x01):
+#         print("PCM unlocked! Ready for memory access.")
+#     else:
+#         print("Unlock failed — need the real seed/key algorithm for this ECU")
+#
+# diag.tester_present(response_required=False)  # Keep session alive during long operations
 #
 # diag = HondaDiagnosticSession(can)          # can = your MCP2515 instance
 #

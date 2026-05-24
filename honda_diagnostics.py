@@ -59,13 +59,14 @@ class HondaDiagnosticSession:
     This is the foundation for eventual PCM unlocking, memory access, and calibration work.
     """
 
-    def __init__(self, can_interface, ecu_address=0x7E0, response_address=0x7E8):
+    def __init__(self, can_interface, ecu_address=0x7E0, response_address=0x7E8, security: 'HondaSecurity' = None):
         self.can = can_interface
         self.ecu_address = ecu_address
         self.response_address = response_address
         self.session_active = False
         self.current_session = 0x01          # Default session
         self.security_level = 0
+        self.security = security or HondaSecurity()
 
     # ------------------------------------------------------------------
     # LOW-LEVEL REQUEST / RESPONSE
@@ -202,55 +203,32 @@ class HondaDiagnosticSession:
         print("[HondaDiag] Security access denied (NRC: {})".format(resp))
         return False
 
-    def unlock_pcm(self, level=0x01):
+    def unlock_pcm(self, level=0x01, ecu_id: str = None):
         """
         High-level helper to unlock the PCM.
-        You will need to provide the real seed->key algorithm for your ECU.
+        If an ecu_id is provided (or previously set), it will attempt to use
+        the registered keys from the HondaSecurity database.
         """
         seed = self.request_seed(level)
         if seed is None:
             return False
 
-        # This is where the real algorithm goes.
-        # For many 2003 K-series ECUs it is a relatively simple (but obfuscated) function.
-        key = self._calculate_key_from_seed(seed, level)
-
+        key = self._calculate_key_from_seed(seed, level, ecu_id)
         return self.send_key(key, level)
 
-    def _calculate_key_from_seed(self, seed, level):
+    def _calculate_key_from_seed(self, seed, level, ecu_id: str = None):
         """
-        Implements the 0x27 0x01 security access algorithm from HondaReflashTool
-        (the most relevant public reference for ~2003-2007 K-series ECUs).
-
-        This is the simple multiplicative-modular + XOR version commonly used
-        on many 2002-2006 Honda Keihin ECUs.
-
-        For a real ECU you will need the correct 6-byte key set (Key1/Key2/Key3)
-        for that specific calibration ID. Those are typically stored in a lookup
-        table (see ECUS_KEYS.txt from HondaReflashTool).
+        Uses the HondaSecurity helper when possible.
+        Falls back to a warning if no keys are available.
         """
-        if len(seed) != 2:
-            print("[HondaDiag] Unexpected seed length for level 0x{:02X}".format(level))
-            return b"\x00\x00"
+        if self.security:
+            try:
+                return self.security.calculate_key(seed, level, ecu_id)
+            except Exception as e:
+                print(f"[HondaDiag] Security helper failed: {e}")
 
-        s = int.from_bytes(seed, 'big')
-
-        # Placeholder keys — these must be replaced with the real ones for your ECU
-        # Example structure (from public research):
-        # k0, k1, k2 = lookup_keys_for_ecu(calibration_id)
-        k0 = 0x0000   # Key1
-        k1 = 0x0000   # Key2
-        k2 = 0x0000   # Key3
-
-        if k2 != 0:
-            temp = (s * k1) % k2
-        else:
-            temp = s * k1
-
-        key = (temp ^ (s + k0)) & 0xFFFF
-
-        print("[HondaDiag] Computed key 0x{:04X} for seed 0x{:04X} (level 0x{:02X})".format(key, s, level))
-        return key.to_bytes(2, 'big')
+        print("[HondaDiag] WARNING: No keys available for ECU. Using placeholder.")
+        return b"\x00\x00"
 
     # ------------------------------------------------------------------
     # MEMORY / DATA ACCESS (Future)
@@ -332,33 +310,93 @@ def is_honda_ecu_address(can_id):
 
 class HondaSecurity:
     """
-    Small helper class for security-related operations on Honda ECUs.
+    Lightweight key database + algorithm helper for Honda ECUs.
 
-    Goal: Eventually hold the real per-ECU keys + the correct algorithm
-    so the main diagnostic session can stay clean.
+    Designed to eventually hold per-ECU calibration keys (like the ECUS_KEYS.txt
+    used by HondaReflashTool) and support multiple security access algorithms.
 
-    For now it is mostly a container + the public 0x01 algorithm from
-    HondaReflashTool research.
+    Current focus: 0x27 0x01 (the algorithm most relevant to 2002–2006 K-series).
     """
 
     def __init__(self):
-        # In the future this could be a dict loaded from a file (like ECUS_KEYS.txt)
+        # Format: "ECU_ID_String" -> (k0, k1, k2)   # all 16-bit ints
+        # Example real-world style (from public research):
+        # "1K001-R9C-A530.." : (0x1222, 0x0818, 0x0223)
         self.key_database = {}
 
-    def get_keys_for_ecu(self, ecu_id_string):
+        # Future: support multiple algorithms by ID
+        self.algorithms = {
+            0x01: self._algo_0x01,
+            # 0x41 will go here later
+        }
+
+    def register_key(self, ecu_id: str, k0: int, k1: int, k2: int):
+        """Manually register a key set for a specific ECU/cal ID."""
+        self.key_database[ecu_id] = (k0, k1, k2)
+
+    def load_keys_from_dict(self, keys: dict):
+        """Bulk load from a dictionary {ecu_id: (k0, k1, k2)}"""
+        self.key_database.update(keys)
+
+    def load_keys_from_text(self, text: str):
         """
-        Look up the 6-byte key set for a given ECU/calibration ID string.
-        In a real implementation this would search a database or file.
+        Load from a simple text format similar to ECUS_KEYS.txt:
+
+        ECU_ID|Key1|Key2|Key3
+        1K001-R9C-A530..|1222|0818|0223
         """
-        # Placeholder — return zeros until we have real keys for the 2003 CR-V
+        for line in text.strip().splitlines():
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('|')
+            if len(parts) >= 4:
+                ecu_id = parts[0].strip()
+                try:
+                    k0 = int(parts[1].strip(), 16)
+                    k1 = int(parts[2].strip(), 16)
+                    k2 = int(parts[3].strip(), 16)
+                    self.register_key(ecu_id, k0, k1, k2)
+                except ValueError:
+                    pass
+
+    def get_keys_for_ecu(self, ecu_id_string: str):
+        """
+        Look up keys. Tries exact match first, then prefix match
+        (useful because real cal IDs often have extra characters).
+        """
+        if ecu_id_string in self.key_database:
+            return self.key_database[ecu_id_string]
+
+        # Try prefix match (common in real Honda key files)
+        for key in self.key_database:
+            if ecu_id_string.startswith(key) or key.startswith(ecu_id_string):
+                return self.key_database[key]
+
         return (0x0000, 0x0000, 0x0000)
 
+    def calculate_key(self, seed: bytes, level: int, ecu_id: str = None):
+        """
+        High-level entry point.
+        If ecu_id is provided, it will look up the appropriate keys.
+        """
+        algo = self.algorithms.get(level)
+        if not algo:
+            print(f"[HondaSecurity] No algorithm registered for level 0x{level:02X}")
+            return b"\x00\x00"
+
+        if ecu_id:
+            k0, k1, k2 = self.get_keys_for_ecu(ecu_id)
+        else:
+            k0, k1, k2 = 0, 0, 0   # caller must supply via other means for now
+
+        return algo(seed, k0, k1, k2)
+
+    # --- Algorithm implementations ---
+
     @staticmethod
-    def calculate_key_0x01(seed: bytes, k0: int, k1: int, k2: int) -> bytes:
-        """
-        The 0x27 0x01 algorithm (most common for ~2003-2006 K-series).
-        Ported from public HondaReflashTool research.
-        """
+    def _algo_0x01(seed: bytes, k0: int, k1: int, k2: int) -> bytes:
+        """The 0x27 0x01 algorithm used on many 2002-2006 K-series ECUs."""
         if len(seed) != 2:
             return b"\x00\x00"
 
@@ -375,15 +413,22 @@ class HondaSecurity:
 
 # ====================== EXAMPLE USAGE ======================
 #
-# from honda_diagnostics import HondaDiagnosticSession
+# from honda_diagnostics import HondaDiagnosticSession, HondaSecurity
 #
-# diag = HondaDiagnosticSession(can)
+# # Create a security helper and (later) load real keys
+# security = HondaSecurity()
+# # security.load_keys_from_text(open("my_ecu_keys.txt").read())
+# # or
+# # security.register_key("37820-PPA-A52", 0x1234, 0x5678, 0x9ABC)
+#
+# diag = HondaDiagnosticSession(can, security=security)
 #
 # if diag.start_diagnostic_session(SESSION_PROGRAMMING):
-#     if diag.unlock_pcm(level=0x01):
-#         print("PCM unlocked! Ready for memory access.")
+#     # Pass the ECU/cal ID string if you know it
+#     if diag.unlock_pcm(level=0x01, ecu_id="37820-PPA-A52"):
+#         print("PCM unlocked! Ready for memory access / fuel map work.")
 #     else:
-#         print("Unlock failed — need the real seed/key algorithm for this ECU")
+#         print("Unlock failed — seed/key not yet known for this ECU")
 #
 # diag.tester_present(response_required=False)  # Keep session alive during long operations
 #

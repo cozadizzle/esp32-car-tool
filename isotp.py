@@ -225,10 +225,18 @@ class ISOTP:
         bs = block_size if block_size is not None else self.block_size
         st = st_min if st_min is not None else self.st_min
 
+        # Encode STmin properly (0x00-0x7F ms, 0xF1-0xF9 = 100-900 µs)
+        st_byte = int(st)
+        if st < 1 and st > 0:
+            # Convert to 100µs units
+            st_byte = 0xF0 + int(st * 10)
+            if st_byte > 0xF9:
+                st_byte = 0xF9
+
         frame = bytes([
             FC | flow_status,
-            bs,
-            st
+            bs & 0xFF,
+            st_byte & 0xFF
         ])
         msg = CANMessage(can_id=self.tx_id, data=frame)
         self.can.send(msg)
@@ -239,13 +247,17 @@ class ISOTP:
             err, msg = self.can.recv()
             if err == ERROR.OK and msg and msg.can_id == self.rx_id:
                 data = msg.data
-                if data and (data[0] & 0xF0) == FC:
+                if data and len(data) >= 3 and (data[0] & 0xF0) == FC:
                     fs = data[0] & 0x0F
                     bs = data[1]
                     st = data[2]
                     return (fs, bs, st)
             time.sleep_ms(1)
         return None
+
+    def set_extended_addressing(self, enabled: bool):
+        """Enable or disable extended addressing mode."""
+        self.extended_addressing = enabled
 
 
 # Convenience function for one-shot send/receive

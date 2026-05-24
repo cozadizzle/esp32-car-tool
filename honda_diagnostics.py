@@ -219,14 +219,38 @@ class HondaDiagnosticSession:
 
     def _calculate_key_from_seed(self, seed, level):
         """
-        Placeholder for the real seed-to-key algorithm.
-        This is ECU-specific and often reverse-engineered from captures or
-        by dumping the ECU firmware.
+        Implements the 0x27 0x01 security access algorithm from HondaReflashTool
+        (the most relevant public reference for ~2003-2007 K-series ECUs).
+
+        This is the simple multiplicative-modular + XOR version commonly used
+        on many 2002-2006 Honda Keihin ECUs.
+
+        For a real ECU you will need the correct 6-byte key set (Key1/Key2/Key3)
+        for that specific calibration ID. Those are typically stored in a lookup
+        table (see ECUS_KEYS.txt from HondaReflashTool).
         """
-        print("[HondaDiag] WARNING: Using placeholder key calculation for level 0x{:02X}".format(level))
-        # TODO: Replace with actual algorithm once researched from your specific ECU.
-        # Common patterns on early K-series include XOR, shifts, and table lookups.
-        return b"\x00\x00\x00\x00"  # Obviously wrong – replace this
+        if len(seed) != 2:
+            print("[HondaDiag] Unexpected seed length for level 0x{:02X}".format(level))
+            return b"\x00\x00"
+
+        s = int.from_bytes(seed, 'big')
+
+        # Placeholder keys — these must be replaced with the real ones for your ECU
+        # Example structure (from public research):
+        # k0, k1, k2 = lookup_keys_for_ecu(calibration_id)
+        k0 = 0x0000   # Key1
+        k1 = 0x0000   # Key2
+        k2 = 0x0000   # Key3
+
+        if k2 != 0:
+            temp = (s * k1) % k2
+        else:
+            temp = s * k1
+
+        key = (temp ^ (s + k0)) & 0xFFFF
+
+        print("[HondaDiag] Computed key 0x{:04X} for seed 0x{:04X} (level 0x{:02X})".format(key, s, level))
+        return key.to_bytes(2, 'big')
 
     # ------------------------------------------------------------------
     # MEMORY / DATA ACCESS (Future)
@@ -239,78 +263,114 @@ class HondaDiagnosticSession:
 
     def tester_present(self, response_required=True):
         """
-        Send Tester Present to keep the diagnostic session alive.
-        Should be called periodically during long operations.
+        Send Tester Present (0x3E) to keep the diagnostic session alive.
+        Honda ECUs often require this during long operations (memory reads, etc.).
         """
-        subfunction = 0x01 if response_required else 0x80  # 0x80 = no response
+        subfunction = 0x01 if response_required else 0x80  # 0x80 = suppress response
         resp = self.send_diagnostic_request(SERVICE_TESTER_PRESENT, subfunction=subfunction)
         return resp is not None and resp.get("type") == "positive"
 
+    def keep_alive(self, interval_ms=2000):
+        """
+        Convenience method. In a real long-running operation you would
+        call this periodically (e.g. every 1-2 seconds) to prevent the
+        ECU from dropping the diagnostic session.
+        """
+        # In practice you would call tester_present(False) in a loop
+        # or from a timer. This is here as a documented hook.
+        return self.tester_present(response_required=False)
+
     def read_memory_by_address(self, address, length, address_format=3):
         """
-        Read memory from the ECU.
+        Read memory from the ECU (service 0x23).
 
-        address_format:
-            2 = 16-bit address + 8-bit length (common on some ECUs)
-            3 = 24-bit address + 8-bit length (seen on some K-series)
-            4 = 32-bit address + 16-bit length
+        For SH705x Keihin ECUs (used in 2003 CR-V K24A1), the exact address/length
+        encoding varies. Common patterns seen in the wild:
 
-        This is highly ECU-dependent. You will likely need to experiment
-        or reverse the exact format from a real tool or firmware.
+        - 3-byte address + 1-byte length (very common on these MCUs)
+        - Sometimes requires a programming session first
+        - May return data in multiple frames (will need ISO-TP later)
+
+        This method is still scaffolding — you will almost certainly need to
+        adjust the framing after sniffing a working tool (HDS, PCMflash, etc.).
         """
         print(f"[HondaDiag] ReadMemoryByAddress @ 0x{address:X} (len={length})")
 
-        # Example format (adjust based on your ECU)
         if address_format == 3:
             addr_bytes = address.to_bytes(3, 'big')
             len_byte = length.to_bytes(1, 'big')
             data = addr_bytes + len_byte
         else:
-            # Fallback simple format
             data = address.to_bytes(4, 'big') + length.to_bytes(2, 'big')
 
         resp = self.send_diagnostic_request(SERVICE_READ_MEMORY_BY_ADDRESS, data=data)
         return resp
 
-    # ====================== SECURITY ACCESS ======================
+    def write_memory_by_address(self, address, data, address_format=3):
+        """
+        Write memory (service 0x3D).
 
-    def request_seed(self, level=0x01):
+        Extremely dangerous on a real vehicle. On SH705x Keihin ECUs this
+        usually requires:
+        - Programming session active
+        - Security access completed
+        - Correct address/length encoding
+        - Proper checksum handling (often done at a higher level)
+
+        This is currently a stub for future development.
         """
-        Request a seed from the ECU for security access.
-        Level 0x01 is common for programming/diagnostics on many Hondas.
-        """
-        # TODO: Real implementation needs correct subfunction bytes
-        print("[HondaDiag] Requesting seed (level 0x{:02X})".format(level))
-        # Placeholder
+        print(f"[HondaDiag] WriteMemoryByAddress @ 0x{address:X} (len={len(data)})")
+        # Placeholder — real implementation will need research + validation
         return None
-
-    def send_key(self, key, level=0x01):
-        """
-        Send the calculated key after receiving a seed.
-        """
-        print("[HondaDiag] Sending key for level 0x{:02X}".format(level))
-        # Placeholder - real key algorithm is ECU-specific and often non-trivial
-        return False
-
-    def unlock(self, level=0x01):
-        """
-        High-level unlock attempt.
-        Will need the actual seed->key algorithm for the target ECU.
-        """
-        seed = self.request_seed(level)
-        if seed is None:
-            print("[HondaDiag] Failed to get seed")
-            return False
-
-        # TODO: Implement or call the real key calculation function here
-        key = self._calculate_key(seed, level)
-        return self.send_key(key, level)
 
 # ====================== HELPER FUNCTIONS ======================
 
 def is_honda_ecu_address(can_id):
     """Quick check if an ID looks like a Honda diagnostic address."""
     return can_id in (0x7E0, 0x7E8, 0x7DF)
+
+
+class HondaSecurity:
+    """
+    Small helper class for security-related operations on Honda ECUs.
+
+    Goal: Eventually hold the real per-ECU keys + the correct algorithm
+    so the main diagnostic session can stay clean.
+
+    For now it is mostly a container + the public 0x01 algorithm from
+    HondaReflashTool research.
+    """
+
+    def __init__(self):
+        # In the future this could be a dict loaded from a file (like ECUS_KEYS.txt)
+        self.key_database = {}
+
+    def get_keys_for_ecu(self, ecu_id_string):
+        """
+        Look up the 6-byte key set for a given ECU/calibration ID string.
+        In a real implementation this would search a database or file.
+        """
+        # Placeholder — return zeros until we have real keys for the 2003 CR-V
+        return (0x0000, 0x0000, 0x0000)
+
+    @staticmethod
+    def calculate_key_0x01(seed: bytes, k0: int, k1: int, k2: int) -> bytes:
+        """
+        The 0x27 0x01 algorithm (most common for ~2003-2006 K-series).
+        Ported from public HondaReflashTool research.
+        """
+        if len(seed) != 2:
+            return b"\x00\x00"
+
+        s = int.from_bytes(seed, 'big')
+
+        if k2 != 0:
+            temp = (s * k1) % k2
+        else:
+            temp = s * k1
+
+        key = (temp ^ (s + k0)) & 0xFFFF
+        return key.to_bytes(2, 'big')
 
 
 # ====================== EXAMPLE USAGE ======================

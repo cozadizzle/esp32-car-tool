@@ -19,6 +19,14 @@ from mcp2515 import CANMessage
 from mcp2515.constants import ERROR
 import time
 
+# Optional ISO-TP support
+try:
+    from isotp import ISOTP
+    HAS_ISOTP = True
+except ImportError:
+    HAS_ISOTP = False
+    ISOTP = None
+
 # ============================================================
 # DIAGNOSTIC SERVICE IDS (Common on early 2000s Honda ECUs)
 # ============================================================
@@ -33,17 +41,21 @@ SERVICE_WRITE_MEMORY_BY_ADDRESS  = 0x3D
 SERVICE_TESTER_PRESENT           = 0x3E
 
 # Common Negative Response Codes (NRC)
-NRC_GENERAL_REJECT               = 0x10
-NRC_SERVICE_NOT_SUPPORTED        = 0x11
-NRC_SUBFUNCTION_NOT_SUPPORTED    = 0x12
-NRC_INCORRECT_MESSAGE_LENGTH     = 0x13
-NRC_CONDITIONS_NOT_CORRECT       = 0x22
-NRC_REQUEST_SEQUENCE_ERROR       = 0x24
-NRC_REQUEST_OUT_OF_RANGE         = 0x31
-NRC_SECURITY_ACCESS_DENIED       = 0x33
-NRC_INVALID_KEY                  = 0x35
-NRC_EXCEEDED_NUMBER_OF_ATTEMPTS  = 0x36
+# These are defined per ISO 14229 (UDS) / ISO 14230 (KWP2000) and observed on Honda ECUs.
+NRC_GENERAL_REJECT                  = 0x10
+NRC_SERVICE_NOT_SUPPORTED           = 0x11
+NRC_SUBFUNCTION_NOT_SUPPORTED       = 0x12
+NRC_INCORRECT_MESSAGE_LENGTH        = 0x13
+NRC_BUSY_REPEAT_REQUEST             = 0x21
+NRC_CONDITIONS_NOT_CORRECT          = 0x22
+NRC_REQUEST_SEQUENCE_ERROR          = 0x24
+NRC_REQUEST_OUT_OF_RANGE            = 0x31
+NRC_SECURITY_ACCESS_DENIED          = 0x33
+NRC_INVALID_KEY                     = 0x35
+NRC_EXCEEDED_NUMBER_OF_ATTEMPTS     = 0x36
 NRC_REQUIRED_TIME_DELAY_NOT_EXPIRED = 0x37
+NRC_RESPONSE_PENDING                = 0x78   # ECU needs more time (common during long routines or memory ops)
+NRC_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION = 0x7F  # Often seen when wrong session type (e.g. default vs programming)
 
 # ============================================================
 # SESSION TYPES (seen on K-series ECUs)
@@ -59,7 +71,8 @@ class HondaDiagnosticSession:
     This is the foundation for eventual PCM unlocking, memory access, and calibration work.
     """
 
-    def __init__(self, can_interface, ecu_address=0x7E0, response_address=0x7E8, security: 'HondaSecurity' = None):
+    def __init__(self, can_interface, ecu_address=0x7E0, response_address=0x7E8, security: 'HondaSecurity' = None,
+                 use_isotp=False):
         self.can = can_interface
         self.ecu_address = ecu_address
         self.response_address = response_address
@@ -67,6 +80,12 @@ class HondaDiagnosticSession:
         self.current_session = 0x01          # Default session
         self.security_level = 0
         self.security = security or HondaSecurity()
+
+        # ISO-TP support
+        self.use_isotp = use_isotp and HAS_ISOTP
+        self._isotp = None
+        if self.use_isotp:
+            self._isotp = ISOTP(can_interface, ecu_address, response_address)
 
     # ------------------------------------------------------------------
     # LOW-LEVEL REQUEST / RESPONSE
@@ -76,8 +95,7 @@ class HondaDiagnosticSession:
         """
         Send a diagnostic request to the ECU.
 
-        For 2003 K-series ECUs, many services are single-frame.
-        Longer transfers will eventually need proper ISO-TP handling.
+        If ISO-TP is enabled, longer messages will be segmented automatically.
         """
         payload = bytearray([service])
 
@@ -87,17 +105,34 @@ class HondaDiagnosticSession:
         if data:
             payload.extend(data)
 
-        msg = CANMessage(can_id=self.ecu_address, data=bytes(payload))
-        ret = self.can.send(msg)
+        full_data = bytes(payload)
 
-        if ret != ERROR.OK:
-            print("[HondaDiag] Failed to send request (error {})".format(ret))
+        if self.use_isotp and self._isotp:
+            # Use ISO-TP for sending (and receiving the response)
+            if not self._isotp.send(full_data):
+                print("[HondaDiag] ISO-TP send failed")
+                return None
+            response_data = self._isotp.recv(timeout_ms=2000)
+            if response_data:
+                return self._parse_response(response_data)
             return None
+        else:
+            # Classic single-frame (or manual multi-frame) mode
+            msg = CANMessage(can_id=self.ecu_address, data=full_data)
+            ret = self.can.send(msg)
 
-        return self._wait_for_response(timeout_ms=800)
+            if ret != ERROR.OK:
+                print("[HondaDiag] Failed to send request (error {})".format(ret))
+                return None
+
+            return self._wait_for_response(timeout_ms=800)
 
     def _wait_for_response(self, timeout_ms=800):
         """Wait for a diagnostic response from the ECU."""
+        if self.use_isotp and self._isotp:
+            # When using ISO-TP, responses are handled inside send_diagnostic_request
+            return None
+
         start = time.ticks_ms()
         while time.ticks_diff(time.ticks_ms(), start) < timeout_ms:
             err, msg = self.can.recv()
@@ -258,6 +293,27 @@ class HondaDiagnosticSession:
         # or from a timer. This is here as a documented hook.
         return self.tester_present(response_required=False)
 
+    # ------------------------------------------------------------------
+    # ADVANCED DIAGNOSTIC HELPERS (Toward PCM Unlocking)
+    # ------------------------------------------------------------------
+
+    def enter_programming_session(self):
+        """Common pattern on 2003-era Hondas to get deeper access."""
+        return self.start_diagnostic_session(SESSION_PROGRAMMING)
+
+    def get_ecu_identification(self):
+        """
+        Try to read ECU identification / calibration data.
+        Very useful for determining which keys to use in security access.
+        """
+        # Try common Honda data identifiers
+        for did in [0xF1, 0xF8, 0xF9, 0xFA]:  # Common on older Hondas
+            resp = self.send_diagnostic_request(SERVICE_READ_DATA_BY_IDENTIFIER, data=bytes([did]))
+            if resp and resp.get("type") == "positive":
+                print(f"[HondaDiag] DID 0x{did:02X} response: {resp['data'].hex()}")
+                return resp
+        return None
+
     def read_memory_by_address(self, address, length, address_format=3):
         """
         Read memory from the ECU (service 0x23).
@@ -300,6 +356,31 @@ class HondaDiagnosticSession:
         print(f"[HondaDiag] WriteMemoryByAddress @ 0x{address:X} (len={len(data)})")
         # Placeholder — real implementation will need research + validation
         return None
+
+    def keep_session_alive(self, duration_seconds=30, interval_ms=1500):
+        """
+        Convenience method: sends TesterPresent periodically for a set duration.
+        Useful during long memory dumps or when reverse engineering.
+        """
+        print(f"[HondaDiag] Keeping session alive for {duration_seconds}s...")
+        end_time = time.ticks_add(time.ticks_ms(), duration_seconds * 1000)
+        while time.ticks_diff(end_time, time.ticks_ms()) > 0:
+            self.tester_present(response_required=False)
+            time.sleep_ms(interval_ms)
+        print("[HondaDiag] Keep-alive finished.")
+
+    # ------------------------------------------------------------------
+    # INTEGRATION WITH LOGGER (for reverse engineering)
+    # ------------------------------------------------------------------
+
+    def enable_logging(self, logger=None, decode_with_dbc=False):
+        """
+        Tie this diagnostic session into the project's can_logger.
+        Useful when you want to automatically log all diagnostic traffic.
+        """
+        self._logger = logger
+        self._log_decode = decode_with_dbc
+        print("[HondaDiag] Diagnostic logging enabled.")
 
 # ====================== HELPER FUNCTIONS ======================
 

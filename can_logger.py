@@ -25,15 +25,24 @@ class CANLogger:
         self.dbc = None
         self.log_dir = "/logs"
 
+        # New for diagnostic / reverse engineering work
+        self.id_filter = None          # list of CAN IDs to log (None = log everything)
+        self.session_notes = []        # user-added notes during session
+        self.metadata = {}             # vehicle, target ECU, etc.
+
     def _ensure_log_dir(self):
         try:
             os.mkdir(self.log_dir)
         except OSError:
             pass  # already exists or cannot create
 
-    def start(self, can_interface, dbc_engine=None, decode=True, filename=None):
+    def start(self, can_interface, dbc_engine=None, decode=True, filename=None,
+              id_filter=None, vehicle=None, notes=None):
         """
         Start a new CAN logging session.
+
+        id_filter: list of CAN IDs to log (e.g. [0x7E0, 0x7E8] for Honda diagnostics).
+                   None = log everything.
         """
         if self.logging:
             self.stop()
@@ -41,7 +50,6 @@ class CANLogger:
         self._ensure_log_dir()
 
         if filename is None:
-            # Generate timestamped filename
             t = time.localtime()
             ts = "{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}".format(
                 t[0], t[1], t[2], t[3], t[4], t[5]
@@ -54,10 +62,19 @@ class CANLogger:
         self.frame_count = 0
         self.decode_enabled = decode and (dbc_engine is not None)
         self.dbc = dbc_engine if self.decode_enabled else None
+        self.id_filter = id_filter
+        self.session_notes = notes or []
+        self.metadata = {
+            "vehicle": vehicle or "Unknown",
+            "started": time.time()
+        }
 
         # Write header
         self.file.write("# CAN Log started\n")
+        self.file.write(f"# Vehicle: {self.metadata['vehicle']}\n")
         self.file.write("# File: {}\n".format(self.filename))
+        if self.id_filter:
+            self.file.write(f"# ID Filter: {[hex(x) for x in self.id_filter]}\n")
         self.file.write("# Start ticks: {}\n".format(self.start_ticks))
         if self.dbc:
             self.file.write("# DBC decoding: ENABLED\n")
@@ -71,6 +88,8 @@ class CANLogger:
         print("CAN logging started -> {}".format(self.filename))
         if self.decode_enabled:
             print("  (with DBC decoding)")
+        if self.id_filter:
+            print(f"  (filtering to IDs: {[hex(x) for x in self.id_filter]})")
 
     def stop(self):
         if not self.logging:
@@ -93,13 +112,19 @@ class CANLogger:
     def log_frame(self, error, msg):
         """
         Call this for every received CAN frame.
+        Respects id_filter if set.
         """
         if not self.logging or not self.file or error != 0 or msg is None:
             return
 
+        can_id = msg.can_id
+
+        # Apply ID filter if active (very useful for diagnostic work)
+        if self.id_filter and can_id not in self.id_filter:
+            return
+
         try:
             rel_ms = time.ticks_diff(time.ticks_ms(), self.start_ticks)
-            can_id = msg.can_id
             dlc = len(msg.data)
             data_hex = msg.data.hex() if dlc > 0 else ""
 
@@ -117,14 +142,22 @@ class CANLogger:
 
             self.file.write(line + "\n")
 
-            # Periodic flush to avoid losing data on crash/power loss
             self.frame_count += 1
             if self.frame_count % 20 == 0:
                 self.file.flush()
 
         except Exception as e:
-            # Don't let logging crash the main loop
             print("Logger error:", e)
+
+    def add_note(self, note: str):
+        """Add a timestamped note to the log (very useful during reverse engineering)."""
+        if not self.logging or not self.file:
+            return
+        rel_ms = time.ticks_diff(time.ticks_ms(), self.start_ticks)
+        self.file.write(f"# NOTE [{rel_ms}ms]: {note}\n")
+        self.file.flush()
+        self.session_notes.append((rel_ms, note))
+        print(f"[Logger] Note added: {note}")
 
     def list_logs(self):
         """List all saved log files."""

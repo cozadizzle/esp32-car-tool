@@ -1,0 +1,130 @@
+VERSION "2016 Subaru Forester 2.5L Non-Turbo (SJ Platform, FB25 + CVT) - Starter DBC"
+
+BS_:
+    500000
+
+BU_: Engine TCM AWD VDC Cluster Body HVAC
+
+/* ================================================
+   ENGINE (FB25B 2.5L)
+   ================================================ */
+BO_ 0x0D2 EngineData: 8 Engine
+ SG_ EngineRPM        : 0|16@1+ (0.25, 0)     [0|16000] "rpm"  Engine
+ SG_ ThrottlePosition : 16|8@1+  (0.392, 0)    [0|100]   "%"    Engine
+ SG_ EngineLoad       : 24|8@1+  (0.392, 0)    [0|100]   "%"    Engine
+ SG_ CoolantTemp      : 32|8@1+  (1.8, -40)    [-40|419] "°F"   Engine
+ SG_ IntakeAirTemp    : 40|8@1+  (1.8, -40)    [-40|419] "°F"   Engine
+
+BO_ 0x140 AcceleratorPedal: 8 Engine
+ SG_ AcceleratorPedal : 48|16@1+ (0.00390625, 0) [0|100] "%" Engine
+
+
+/* ================================================
+   TRANSMISSION (Lineartronic CVT)
+   ================================================ */
+BO_ 0x280 CVTData: 8 TCM
+ SG_ CVTInputShaftSpeed  : 0|16@1+  (0.25, 0) [0|16383] "rpm"  TCM
+ SG_ CVTOutputShaftSpeed : 16|16@1+ (0.25, 0) [0|16383] "rpm"  TCM
+ SG_ CVTFluidTemp        : 32|8@1+  (1.0, -40) [-40|215]  "°F"   TCM
+ SG_ CVTRatio            : 40|16@1+ (0.0001, 0) [0|10]    ""     TCM   /* Approximate - needs validation */
+
+
+/* ================================================
+   VEHICLE SPEED & WHEEL SPEEDS
+   ================================================ */
+BO_ 0x0D1 VehicleSpeed: 8 Cluster
+ SG_ VehicleSpeed : 0|16@1+ (0.05625, 0) [0|250] "km/h" Cluster
+
+BO_ 0x0D4 WheelSpeeds: 8 VDC
+ SG_ WheelSpeedFL : 0|16@1+  (0.05625, 0) [0|250] "km/h" VDC
+ SG_ WheelSpeedFR : 16|16@1+ (0.05625, 0) [0|250] "km/h" VDC
+ SG_ WheelSpeedRL : 32|16@1+ (0.05625, 0) [0|250] "km/h" VDC
+ SG_ WheelSpeedRR : 48|16@1+ (0.05625, 0) [0|250] "km/h" VDC
+
+
+/* ================================================
+   STEERING & VEHICLE DYNAMICS
+   ================================================ */
+BO_ 0x002 SteeringAngle: 8 VDC
+ SG_ SteeringWheelAngle : 0|16@1+ (0.1, 0) [-720|720] "deg" VDC   /* Approximate scaling */
+
+BO_ 0x0D0 SteeringAngleAlt: 8 VDC
+ SG_ SteeringWheelAngle2 : 0|16@1+ (0.1, 0) [-720|720] "deg" VDC
+
+
+/* ================================================
+   BODY / DOORS / LIGHTS
+   ================================================ */
+BO_ 0x375 BodyStatus: 8 Body
+ SG_ DriverDoorLocked   : 0|1@1+ (1, 0) [0|1] "" Body
+ SG_ PassengerDoorLocked: 1|1@1+ (1, 0) [0|1] "" Body
+ SG_ DriverDoorOpen     : 8|1@1+ (1, 0) [0|1] "" Body
+ SG_ PassengerDoorOpen  : 9|1@1+ (1, 0) [0|1] "" Body
+ SG_ RearLeftDoorOpen   : 10|1@1+ (1, 0) [0|1] "" Body
+ SG_ RearRightDoorOpen  : 11|1@1+ (1, 0) [0|1] "" Body
+ SG_ TrunkOpen          : 13|1@1+ (1, 0) [0|1] "" Body
+
+BO_ 0x152 ExteriorStatus: 8 Body
+ SG_ Headlights         : 56|4@1+ (1, 0) [0|15] "" Body   /* See WRX repo for bit definitions */
+ SG_ TurnSignalLeft     : 60|1@1+ (1, 0) [0|1] "" Body
+ SG_ TurnSignalRight    : 61|1@1+ (1, 0) [0|1] "" Body
+ SG_ WipersActive       : 62|1@1+ (1, 0) [0|1] "" Body
+ SG_ BrakePedal         : 54|1@1+ (1, 0) [0|1] "" Body
+ SG_ ParkingBrake       : 55|1@1+ (1, 0) [0|1] "" Body
+
+
+/* ================================================
+   SEATBELTS
+   ================================================ */
+BO_ 0x282 SeatbeltStatus: 8 Body
+ SG_ DriverSeatbelt     : 0|1@1+ (1, 0) [0|1] "" Body   /* Inverted in some cases */
+ SG_ PassengerSeatbelt  : 1|1@1+ (1, 0) [0|1] "" Body
+
+
+/* ================================================
+   CLIMATE CONTROL (HVAC)
+   ================================================ */
+BO_ 0x281 HVACStatus: 8 HVAC
+ SG_ FanSpeed           : 0|4@1+ (1, 0) [0|15] "" HVAC
+ SG_ AirMode            : 2|2@1+ (1, 0) [0|3]  "" HVAC
+ SG_ AC_Active          : 4|1@1+ (1, 0) [0|1] "" HVAC
+ SG_ Recirculation      : 6|1@1+ (1, 0) [0|1] "" HVAC
+ SG_ RearDefroster      : 5|1@1+ (1, 0) [0|1] "" HVAC
+ SG_ DesiredTemp        : 16|8@1+ (0.5, 0) [0|127.5] "°C" HVAC   /* Rough scaling */
+
+
+/* ================================================
+   ODOMETER
+   ================================================ */
+BO_ 0x6D1 Odometer: 8 Cluster
+ SG_ Odometer : 0|32@1+ (0.1, 0) [0|429496729] "km" Cluster
+
+
+/* ================================================
+   COMMENTS & NOTES
+   ================================================ */
+
+CM_ BO_ 0x0D2 "Primary engine data for FB25. RPM scaling is common across many Subarus.";
+CM_ SG_ 0x0D2 EngineRPM "Engine speed (raw / 4)";
+
+CM_ BO_ 0x140 "Accelerator pedal position. Very useful for diagnostics and logging.";
+
+CM_ BO_ 0x0D1 "Vehicle speed from the VDC module. Scaling confirmed on 2016 WRX (very similar platform).";
+
+CM_ BO_ 0x0D4 "Individual wheel speeds - excellent for traction / AWD analysis.";
+
+CM_ BO_ 0x002 "Steering wheel angle. Good for stability and driver input logging.";
+
+CM_ BO_ 0x375 "Door and lock status. Very reliable across the platform.";
+
+CM_ BO_ 0x281 "Climate control status. Quite detailed on these cars.";
+
+CM_ BO_ 0x6D1 "Odometer reading (little endian).";
+
+CM_ BO_ 0x280 "CVT data - this area is still under active research for the Forester. Values are approximate.";
+
+CM_ BO_ 0x282 "Seatbelt status (often inverted logic).";
+
+CM_ "This is a community starter DBC based on 2016 WRX research + common SJ-platform signals. Many values (especially CVT and AWD) need validation on an actual 2016-2018 Forester.";
+CM_ "Recommended CAN speed: 500 kbps on the OBD-II port (pins 6 & 14).";
+CM_ "Subaru vehicles of this era often have multiple CAN buses. The OBD port usually exposes the main powertrain / chassis bus.";

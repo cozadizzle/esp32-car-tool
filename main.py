@@ -267,7 +267,10 @@ def esp_status():
 
     try:
         import gc
-        print(f"Free RAM: {gc.mem_free() // 1024} KB")
+        free_kb = gc.mem_free() // 1024
+        print(f"Free RAM: {free_kb} KB")
+        if free_kb < 80:
+            print(YELLOW + "  (RAM getting low — consider calling gc_collect())" + RESET)
     except:
         print("Free RAM: Unknown")
 
@@ -395,9 +398,12 @@ def feed_background_logger(count=400):
 
     print(GREEN + f"  Fed {received} frames to logger." + RESET)
 
-    # High impact, low effort memory management on ESP32
-    import gc
-    gc.collect()
+    # Use the smart gc helper if the logger is active
+    if can_logger.logger.logging:
+        can_logger.logger.gc_collect(threshold_kb=64)
+    else:
+        import gc
+        gc.collect()
 
 
 # ====================== START ======================

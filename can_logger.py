@@ -110,8 +110,7 @@ class CANLogger:
         self.decode_enabled = False
         self.dbc = None
 
-        # High impact, low effort: help with memory fragmentation after long logs
-        gc.collect()
+        self.gc_collect(threshold_kb=64)  # Only collect if we're getting low on RAM
 
     def log_frame(self, error, msg):
         """
@@ -189,6 +188,28 @@ class CANLogger:
                     print(line.rstrip())
         except Exception as e:
             print("Could not dump {}: {}".format(filename, e))
+
+    def gc_collect(self, threshold_kb: int | None = None, force: bool = False):
+        """
+        Smart garbage collection helper for ESP32.
+
+        - If force=True: always runs gc.collect().
+        - If threshold_kb is set: only collects if free RAM is below the threshold.
+        - Otherwise: just runs gc.collect() (useful for manual calls).
+
+        This is a high-impact, low-effort way to reduce fragmentation after
+        long logging sessions or large memory operations.
+        """
+        if force:
+            gc.collect()
+            return
+
+        if threshold_kb is not None:
+            free_kb = gc.mem_free() // 1024
+            if free_kb >= threshold_kb:
+                return
+
+        gc.collect()
 
     def get_status(self):
         if not self.logging:

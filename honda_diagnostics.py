@@ -482,10 +482,7 @@ class HondaDiagnosticSession:
             self.security_level = 0
             self._in_programming_session = False
             print("[HondaDiag] ECU reset acknowledged. Local session state cleared.")
-
-            # High impact, low effort
-            import gc
-            gc.collect()
+            self.gc_collect(threshold_kb=64)
             return True
 
         if resp and resp.get("type") == "negative":
@@ -663,9 +660,7 @@ class HondaDiagnosticSession:
             resp = self.send_diagnostic_request(SERVICE_READ_MEMORY_BY_ADDRESS, data=payload)
 
             if resp and resp.get("type") == "positive":
-                # High impact, low effort: help ESP32 reclaim memory after large reads
-                import gc
-                gc.collect()
+                self.gc_collect(threshold_kb=48)
                 return resp
 
             if resp and resp.get("type") == "negative":
@@ -708,9 +703,7 @@ class HondaDiagnosticSession:
         # Real implementation will require extensive validation + research
         self.last_error = "write_memory_by_address is a stub (refusing to execute)"
 
-        # High impact, low effort
-        import gc
-        gc.collect()
+        self.gc_collect(threshold_kb=48)
         return None
 
     def keep_session_alive(self, duration_seconds=30, interval_ms=1500):
@@ -749,6 +742,29 @@ class HondaDiagnosticSession:
         self.last_error = None
         self.last_response = None
         print("[HondaDiag] Local session state reset.")
+
+    def gc_collect(self, threshold_kb: int | None = None, force: bool = False):
+        """
+        Smart garbage collection helper for ESP32.
+
+        - force=True → always collect
+        - threshold_kb → only collect if free RAM is below this (in KB)
+        - Otherwise just collect
+
+        Recommended after large memory reads or long diagnostic sessions.
+        """
+        import gc
+
+        if force:
+            gc.collect()
+            return
+
+        if threshold_kb is not None:
+            free_kb = gc.mem_free() // 1024
+            if free_kb >= threshold_kb:
+                return
+
+        gc.collect()
 
     # ------------------------------------------------------------------
     # INTEGRATION WITH LOGGER (for reverse engineering)

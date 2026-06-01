@@ -77,6 +77,7 @@ def show_menu():
     print("15. " + YELLOW + "Start Background Logging (raw)" + RESET)
     print("16. " + YELLOW + "Start Background Logging (with DBC)" + RESET)
     print("17. " + YELLOW + "Feed background logger (quick poll)" + RESET)
+    print("18. " + YELLOW + "Force garbage collection" + RESET)
     print(" 0. " + YELLOW + "Exit to REPL" + RESET)
     print(BOLD + CYAN + "╚══════════════════════════════════════════════════════╝" + RESET)
     print("   " + dbc_stat)
@@ -139,6 +140,9 @@ def main_menu():
         elif choice == "17":
             feed_background_logger()
             # No pause - let user spam it quickly
+        elif choice == "18":
+            force_garbage_collection()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
         elif choice == "0":
             print(YELLOW + "Exiting to REPL..." + RESET)
             break
@@ -404,6 +408,29 @@ def feed_background_logger(count=400):
     else:
         import gc
         gc.collect()
+
+
+def force_garbage_collection():
+    """High-impact, low-effort memory cleanup for ESP32."""
+    import gc
+
+    before = gc.mem_free() // 1024
+    print(YELLOW + f"Free RAM before: {before} KB" + RESET)
+
+    # Prefer using the smart helper if logger is active
+    if can_logger.logger.logging:
+        can_logger.logger.gc_collect(force=True)
+    else:
+        gc.collect()
+
+    after = gc.mem_free() // 1024
+    freed = before - after
+    print(GREEN + f"Free RAM after:  {after} KB" + RESET)
+
+    if freed > 0:
+        print(GREEN + f"Reclaimed ~{freed} KB" + RESET)
+    else:
+        print(CYAN + "No significant change (heap was already clean)." + RESET)
 
 
 # ====================== START ======================

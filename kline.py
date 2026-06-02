@@ -59,6 +59,58 @@ class KLine:
             time.sleep_ms(3)
         return None
 
+    def listen(self, duration_ms=None, print_raw=True, log_to_file=None):
+        """
+        Continuously listen for K-line traffic (passive monitoring/sniffing).
+        Useful for seeing what modules are saying on the bus without sending requests.
+
+        Args:
+            duration_ms: If set, listen for this many ms then stop. None = until KeyboardInterrupt.
+            print_raw: Print received bytes as hex.
+            log_to_file: Optional file path to append raw traffic (timestamped).
+        """
+        print(f"{CYAN}K-Line Listen Mode - monitoring traffic...{RESET}")
+        if duration_ms:
+            print(f"Will stop after {duration_ms} ms")
+        else:
+            print("Press Ctrl+C to stop.")
+
+        start = time.ticks_ms()
+        count = 0
+
+        f = None
+        if log_to_file:
+            try:
+                f = open(log_to_file, "a")
+                f.write(f"# K-line listen started at {time.ticks_ms()}\n")
+            except Exception as e:
+                print(f"{RED}Could not open log file: {e}{RESET}")
+                f = None
+
+        try:
+            while True:
+                if duration_ms and time.ticks_diff(time.ticks_ms(), start) > duration_ms:
+                    break
+
+                data = self.recv(timeout_ms=10)  # short timeout for responsiveness
+                if data:
+                    count += 1
+                    ts = time.ticks_ms()
+                    hex_data = data.hex()
+                    if print_raw:
+                        print(f"{CYAN}[{ts}]{RESET} K-line RX: {hex_data} (len={len(data)})")
+                    if f:
+                        f.write(f"[{ts}] RX: {hex_data}\n")
+                        if count % 10 == 0:
+                            f.flush()
+        except KeyboardInterrupt:
+            print(f"\n{YELLOW}K-line listen stopped. Total frames: {count}{RESET}")
+        finally:
+            if f:
+                f.write(f"# K-line listen ended. Total frames: {count}\n")
+                f.close()
+                print(f"{GREEN}Logged to {log_to_file}{RESET}")
+
     # ==================== KWP2000 CORE ====================
     def _checksum(self, data: list) -> int:
         return sum(data) & 0xFF

@@ -78,6 +78,7 @@ def show_menu():
     print("16. " + YELLOW + "Start Background Logging (with DBC)" + RESET)
     print("17. " + YELLOW + "Feed background logger (quick poll)" + RESET)
     print("18. " + YELLOW + "Force garbage collection" + RESET)
+    print("19. " + YELLOW + "K-line Listen / Monitor traffic" + RESET)
     print(" 0. " + YELLOW + "Exit to REPL" + RESET)
     print(BOLD + CYAN + "╚══════════════════════════════════════════════════════╝" + RESET)
     print("   " + dbc_stat)
@@ -142,6 +143,9 @@ def main_menu():
             # No pause - let user spam it quickly
         elif choice == "18":
             force_garbage_collection()
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "19":
+            kline_listen_mode()
             input("\n" + BOLD + "Press Enter to return..." + RESET)
         elif choice == "0":
             print(YELLOW + "Exiting to REPL..." + RESET)
@@ -408,6 +412,30 @@ def feed_background_logger(count=400):
     else:
         import gc
         gc.collect()
+
+
+def kline_listen_mode():
+    """Listen and monitor raw K-line traffic (passive sniffing)."""
+    print(f"\n{GREEN}=== K-line Listen / Monitor Mode ==={RESET}")
+    print(f"{CYAN}This will passively monitor traffic on the K-line bus.{RESET}")
+    print(f"{YELLOW}Note: K-line is usually quiet unless modules are woken up.{RESET}")
+    print(f"{CYAN}Use Volvo Diagnostic Mode (option 8) first if you need to wake modules.{RESET}\n")
+
+    # Optional: log to a file
+    log_file = None
+    choice = input("Log traffic to file? (y/n): ").strip().lower()
+    if choice == "y":
+        import time as _time
+        ts = _time.localtime()
+        log_file = f"/logs/kline_{ts[0]}{ts[1]:02d}{ts[2]:02d}_{ts[3]:02d}{ts[4]:02d}{ts[5]:02d}.log"
+        print(f"{GREEN}Logging to {log_file}{RESET}")
+
+    print(f"{CYAN}Ctrl+C to stop.{RESET}\n")
+
+    try:
+        kline.listen(duration_ms=None, print_raw=True, log_to_file=log_file)
+    except Exception as e:
+        print(f"{RED}Error during K-line listen: {e}{RESET}")
 
 
 def force_garbage_collection():

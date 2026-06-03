@@ -1,0 +1,27 @@
+# Python / MicroPython
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Device logs (large, transient, pulled via serial anyway)
+/logs/
+*.log
+
+# IDE / editor
+.vscode/
+.idea/
+Thonny/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# ESP / upload artifacts
+*.uf2
+*.bin
+*.elf
+
+# Temporary test outputs
+drivewell_*.log
+*.tmp

@@ -15,22 +15,26 @@ It follows a simple "REPL with menus" model because:
 
 ```
 esp32-car-tool/
-├── main.py                 # God file. Contains menu, all modes, and orchestration.
-├── can_logger.py           # Logging subsystem (the most advanced part currently).
-├── dbc_engine.py           # DBC parser + live decoder.
-├── dbc/                    # Vehicle-specific databases.
-├── mcp2515/                # CAN controller driver.
-├── kline.py                # K-line / KWP2000 driver (Volvo focused).
-├── wifi.py                 # WiFi manager.
-├── send_can.py             # Simple interactive message sender.
-└── boot.py                 # Boot script (mostly empty).
+├── main.py                 # Menu + orchestration (still the largest; ~520 lines).
+├── can_logger.py           # Logging (background, unified K-line via log_kline(), id_filter, add_note, smart gc).
+├── kline.py                # K-line (5-baud, Volvo relay, tester_present, listen() with logger hook).
+├── honda_diagnostics.py    # Full Honda diag session (0x27 security algo first, memory R/W, isotp optional, state, gc, logger hooks).
+├── isotp.py                # ISO-TP (multi-frame; SF/FF/CF/FC, ext addr, 29-bit, STmin, reuse buffers, WAIT handling).
+├── dbc_engine.py           # DBC parser/decoder (CM_ comments, minimal decode, @0/@1).
+├── dbc/                    # Per-vehicle (volvo roof heavy, honda AWD/CVT/powertrain heavy).
+├── mcp2515/                # Driver.
+├── wifi.py / wifi_config.py
+├── send_can.py
+├── boot.py
+└── test_volvo_*.py
 ```
 
 ### Key Observations
 
-- `main.py` is currently ~300+ lines and contains almost all user-facing behavior. This is acceptable for now but will eventually need to be split.
-- `can_logger.py` is the cleanest and most feature-rich module so far (supports background operation, decoded logging, file management).
-- The DBC system was deliberately improved early because good logging + decoding is the highest-leverage activity for reverse engineering.
+- `main.py` still contains most UI/modes but logging, K-line listen, Volvo mode, GC, and feed are well factored. Honda diag + ISO-TP live in their own modules (ready but not menu-wired yet).
+- `can_logger.py` + `kline.py` integration is a highlight: one session can hold CAN frames + K-line traffic + user notes. Critical for RE.
+- `honda_diagnostics.py` was built strictly in user-specified order (1.security/0x27+keys, 2.tester_present, 3.memory R/W, 4.other services) + later expansions.
+- The DBC system + comments was prioritized early for highest-leverage RE.
 
 ## Hardware Abstraction
 
@@ -66,12 +70,14 @@ The parser in `dbc_engine.py` was improved to support comments and better Motoro
 
 ## Current Limitations & Known Issues
 
-- **Monolithic main.py** — Hard to maintain as features grow.
-- **No SD card** — Internal flash is limited. Serious logging will eventually need external storage.
-- **No physical UI** — Everything goes through serial or WebREPL.
-- **Polling only** — No interrupts on CAN or K-line yet.
-- **Safety** — Very few guardrails around sending messages (this will need serious attention before injection/spoofing features).
-- **Context / Session management** — Long development sessions in the AI tooling tend to bloat. Good documentation (this file + ROADMAP + commits) helps mitigate this.
+- **Monolithic main.py** — Still the main integration point. Honda diag and deeper UDS flows not wired into interactive menu yet (use the module directly for now).
+- **No SD card** — Internal flash `/logs/` fills fast. Highest priority QoL item.
+- **CAN visibility on OBD** — 0 frames observed in real tests on both cars (even engine running, relay active, good wiring per user). Likely harness pin continuity on custom OBDII or Volvo relay/gateway behavior. Direct CEM tap is the known workaround.
+- **DIY K-line in use** — Resistors + 2N2222A works for basic but no protection/spike immunity. Upgrade path documented in HARDWARE.md.
+- **No physical UI** — Serial/WebREPL only.
+- **Polling only** — No interrupts.
+- **Safety** — Minimal guardrails on send / diag write paths (Honda write_memory is stubbed with warnings).
+- **Context / Session management** — This project explicitly plans for AI context resets via excellent docs + git. See README handoff section.
 
 ## Future Architecture Goals
 
@@ -92,9 +98,12 @@ When we move toward a more mature device, we expect:
 ## Decision Log (Notable Choices)
 
 - **Logging before fancy UDS** — Because we don't yet know what the cars are actually saying. Logging + DBC is the fastest way to learn.
-- **Background logging** — Added because live printing becomes unusable during long captures.
+- **Background logging + unified K-line** — Essential for practical long RE sessions without terminal death.
+- **Honda diagnostics in strict order 1-4** (security algo, tester, memory R/W, then more services) — User directive; implemented that way + later service expansions + isotp hooks.
+- **Smart GC helpers** (threshold + force in logger/Honda/main) — Added after analysis of fragmentation from logging/dumps; only where high value.
 - **Vehicle-specific DBCs** — Higher value than trying to make one perfect generic DBC.
-- **Menu-driven for now** — Fastest way to make the device useful while developing.
+- **Menu-driven for now + standalone modules** — Fastest way to make the device useful; advanced flows (Honda) developed in modules first then integrated.
+- **Explicit docs for handoff** — Because long AI-assisted projects hit context limits. Git + these .md files are the handoff contract.
 
 ---
 

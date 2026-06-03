@@ -160,6 +160,25 @@ class CANLogger:
         self.session_notes.append((rel_ms, note))
         print(f"[Logger] Note added: {note}")
 
+    def log_kline(self, data: bytes, direction="RX"):
+        """
+        Log K-line traffic using the same logging system as CAN.
+        This allows unified logging sessions that include both CAN and K-line traffic.
+        Useful for correlating events across buses (e.g., K-line wakeup + CAN traffic).
+        """
+        if not self.logging or not self.file:
+            return
+        try:
+            rel_ms = time.ticks_diff(time.ticks_ms(), self.start_ticks)
+            hex_data = data.hex() if data else ""
+            line = f"[{rel_ms:08d}] KLINE {direction}: {hex_data} (len={len(data) if data else 0})"
+            self.file.write(line + "\n")
+            self.frame_count += 1
+            if self.frame_count % 20 == 0:
+                self.file.flush()
+        except Exception as e:
+            print("Logger K-line error:", e)
+
     def list_logs(self):
         """List all saved log files."""
         try:
@@ -221,15 +240,21 @@ class CANLogger:
 logger = CANLogger()
 
 
-# Convenience functions
-def start(can_interface, dbc_engine=None, decode=True, filename=None):
-    logger.start(can_interface, dbc_engine, decode, filename)
+# Convenience functions (forward all params for full functionality)
+def start(can_interface, dbc_engine=None, decode=True, filename=None, id_filter=None, vehicle=None, notes=None):
+    logger.start(can_interface, dbc_engine, decode, filename, id_filter, vehicle, notes)
 
 def stop():
     logger.stop()
 
 def log_frame(error, msg):
     logger.log_frame(error, msg)
+
+def log_kline(data, direction="RX"):
+    logger.log_kline(data, direction)
+
+def add_note(note):
+    logger.add_note(note)
 
 def list_logs():
     logger.list_logs()
@@ -239,3 +264,6 @@ def dump_log(filename):
 
 def status():
     print(logger.get_status())
+
+def gc_collect(threshold_kb=None, force=False):
+    logger.gc_collect(threshold_kb, force)

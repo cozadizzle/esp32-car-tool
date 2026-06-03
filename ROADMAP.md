@@ -11,17 +11,22 @@ This document outlines the current and planned direction for the ESP32 Vehicle M
 
 ---
 
-## Phase 0 — Foundation (Mostly Complete)
+## Phase 0 — Foundation (Largely Complete)
 
-- Basic CAN + K-line hardware support
-- Menu system
-- DBC parsing + decoding improvements
-- Volvo C70 roof-focused DBC
-- Honda CR-V AWD-focused DBC (Real Time AWD)
-- Advanced logging system (live + background + decoded)
+- Basic CAN + K-line hardware support (MCP2515 + UART1 + 5-baud)
+- Menu system (19 options)
+- DBC parsing + decoding improvements (comments, minimal path)
+- Volvo C70 roof-focused DBC (detailed states/conditions/faults)
+- Honda CR-V AWD-focused DBC + 2006 kseries + Subaru starter
+- **Advanced logging** (live + background + decoded + **unified K-line** + id_filter + notes + gc)
+- **K-line listen mode** (option 19) with logger integration
+- **ISO-TP** full implementation (for UDS multi-frame)
+- **Honda diagnostics module** (0x27 security algo + tester + mem R/W + services per 1-4 order + state + isotp opt + gc + logger hooks)
+- Volvo Diagnostic Mode with automatic K-line keep-alive while CAN listening @250kbps
+- Smart GC helpers + manual menu option
 - WiFi + WebREPL
 
-**Status**: Done.
+**Status**: Foundation solid. Handoff docs complete. Some integration (Honda in menu) pending. Real bus visibility on OBD is the current practical blocker.
 
 ---
 
@@ -29,22 +34,26 @@ This document outlines the current and planned direction for the ESP32 Vehicle M
 
 Goal: Make it dramatically easier to understand real vehicles.
 
-### 1.1 Logging & Analysis
-- [ ] Improve log format (add absolute timestamps, better structure)
-- [ ] Add ability to export logs in formats usable by SavvyCAN / python-can / Wireshark
-- [ ] Log replay capability (play back captured sessions)
-- [ ] Filter / search in logs from the device
+### 1.1 Logging & Analysis (Partially Done)
+- [x] Background logging + feed + unified K-line
+- [x] id_filter + notes + gc during logging
+- [ ] Improve log format (absolute timestamps, structured)
+- [ ] Export to SavvyCAN / python-can / candump / Wireshark formats
+- [ ] Log replay on device
+- [ ] On-device filter/search
 
-### 1.2 Better CAN Interaction
-- [ ] Message injection with safety confirmations
-- [ ] Simple message fuzzer (with limits)
-- [ ] Periodic sender / simulator
-- [ ] Gateway mode (bridge between buses or simulate missing modules)
+### 1.2 Better CAN / Bus Interaction
+- [ ] Safe message injection (confirmations + limits)
+- [ ] Simple fuzzer / periodic sender
+- [ ] Gateway / simulator modes
 
-### 1.3 Protocol Support
-- [ ] Basic UDS (Unified Diagnostic Services) stack over CAN
-- [ ] Improved KWP2000 / K-line support
-- [ ] OBD-II PID support + enhanced manufacturer PIDs
+### 1.3 Protocol Support (Honda foundation done; menu + full UDS pending)
+- [x] ISO-TP transport (isotp.py)
+- [x] HondaDiagnosticSession with 0x27/0x23/0x3E/etc. + security key DB (see honda_diagnostics.py)
+- [ ] Wire Honda + isotp flows into main menu (high value next)
+- [ ] Full UDS stack + more KWP2000 generalization
+- [ ] OBD-II PID + manufacturer PIDs helper
+- [ ] Capture real Honda diagnostic sessions for key discovery + more DIDs/routines
 
 ---
 
@@ -86,15 +95,18 @@ Goal: Make it dramatically easier to understand real vehicles.
 
 ---
 
-## Current Focus (May 2025)
+## Current Focus (2026-06 Handoff)
 
-We are currently in **late Phase 0 / early Phase 1**.
+We are in **late Phase 0 / early Phase 1** with excellent foundation + docs for long-term AI-assisted development.
 
-Immediate next work should focus on:
+**Post-handoff immediate priorities** (for the next session/agent):
 
-1. Making the logging system even more effective for reverse engineering.
-2. Adding replay and better export capabilities.
-3. Continuing to improve DBCs based on real captures from the cars.
-4. Cleaning up `main.py` and improving overall code structure (it is getting large).
+1. **Solve CAN visibility** on the actual OBD connector (test continuity on pins 6/14; try direct CEM tap on Volvo white/green twisted pair B7/B8). This unblocks real powertrain logging on both target cars.
+2. **Integrate Honda diagnostics** into the menu (new option or submenu) so the full 0x27+memory flows are one keystroke away. Use isotp when multi-frame needed.
+3. **Capture real data aggressively** using bg logging (15/16) + feed (17) + K-line listen (19) + Volvo mode (8) + id_filter for diag traffic. Use on both cars (engine running, roof commands, AWD events). Feed discoveries back into DBCs and Honda key research.
+4. Add SD card support (biggest practical upgrade).
+5. Obtain/capture real Honda 0x27 keys for the 2003 CR-V (or close cal) so memory reads can begin.
 
-See `ARCHITECTURE.md` for current code organization and technical decisions.
+**Handoff note**: All context for a new agent lives in the top-level .md files + docs/ + git log. See README "Starting a Fresh AI Session".
+
+See `ARCHITECTURE.md` for organization and `STATUS.md` for exact working/broken state.

@@ -1,4 +1,4 @@
-VERSION "2000-2001 Volvo C70 Convertible - P2 Platform (Practical Diagnostic Focus)"
+VERSION "2000-2001 Volvo C70 Convertible - P80/P2 Platform (Practical Diagnostic Focus) - HS-CAN 250kbps when diagnostic relay active"
 
 BS_:
     250000

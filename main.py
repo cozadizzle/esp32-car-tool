@@ -34,7 +34,13 @@ spi = SPI(1, baudrate=10000000, polarity=0, phase=0, sck=Pin(18), mosi=Pin(11), 
 cs = Pin(5, Pin.OUT)
 
 can = MCP2515(spi, cs)
-can.begin(bitrate=500000, clock=8000000)
+# IMPORTANT for 2001 C70 (P80 platform, early P2 electronics):
+# - High Speed CAN (powertrain/ECM/TCM/ABS): 250 kbps on OBD pins 6 (H) / 14 (L) when diagnostic relay is active.
+# - Low Speed CAN (body): ~125 kbps, sometimes on pins 3/11.
+# - The OBD CAN is often gated behind the CEM diagnostic relay, activated via K-line command (see Volvo mode).
+# - Many users get reliable access by tapping directly at CEM connector B (white = CAN High, green = CAN Low for HS).
+# Crystal on your MCP2515 is 8MHz - correct for current code.
+can.begin(bitrate=250000, clock=8000000)
 print(GREEN + "✅ MCP2515 ready" + RESET)
 
 dbc = DBCEngine()
@@ -78,7 +84,7 @@ def show_menu():
     print("16. " + YELLOW + "Start Background Logging (with DBC)" + RESET)
     print("17. " + YELLOW + "Feed background logger (quick poll)" + RESET)
     print("18. " + YELLOW + "Force garbage collection" + RESET)
-    print("19. " + YELLOW + "K-line Listen / Monitor traffic" + RESET)
+    print("19. " + YELLOW + "K-line Listen / Monitor traffic (integrates with logger)" + RESET)
     print(" 0. " + YELLOW + "Exit to REPL" + RESET)
     print(BOLD + CYAN + "╚══════════════════════════════════════════════════════╝" + RESET)
     print("   " + dbc_stat)
@@ -239,7 +245,42 @@ def volvo_diagnostic_mode():
         time.sleep_ms(300)
 
         print(f"{GREEN}K-line ready. Starting CAN listen...{RESET}\n")
-        can_listen_mode()
+        print("Keeping K-line session alive (tester present) while listening on CAN.")
+        print("This helps keep the diagnostic relay open on P2 Volvos (2001 C70 uses 250kbps HS-CAN once relay is active).\n")
+        print("If no CAN traffic: try direct tap at CEM (white/green twisted pair on connector B) or verify OBD pins 6/14 wiring.\n")
+        
+        # Start a background task to keep K-line alive periodically
+        last_keep = time.ticks_ms()
+        KEEP_INTERVAL = 1500  # ms
+        
+        try:
+            while True:
+                # Keep K-line alive
+                now = time.ticks_ms()
+                if time.ticks_diff(now, last_keep) > KEEP_INTERVAL:
+                    try:
+                        kline.tester_present(dst=0x13)  # CEM
+                    except:
+                        pass
+                    last_keep = now
+                
+                # Check CAN
+                error, msg = can.recv()
+                if error == ERROR.OK and msg:
+                    ts = time.ticks_ms()
+                    print(f"{CYAN}[{ts:>8}]{RESET} 0x{msg.can_id:03X}  DLC:{len(msg.data)}  Data: {msg.data.hex()}")
+                    
+                    # Try DBC decode if loaded
+                    if len(dbc.messages) > 0:
+                        decoded = dbc.decode(msg.can_id, msg.data)
+                        if decoded:
+                            print(f"    └── {decoded['message']}")
+                            for name, sig in decoded["signals"].items():
+                                print(f"        {name}: {sig['value']} {sig['unit']}")
+                
+                time.sleep_ms(2)
+        except KeyboardInterrupt:
+            print(f"\n{YELLOW}Stopped Volvo CAN listen.{RESET}")
 
     except Exception as e:
         print(f"{RED}Error: {e}{RESET}")
@@ -415,25 +456,41 @@ def feed_background_logger(count=400):
 
 
 def kline_listen_mode():
-    """Listen and monitor raw K-line traffic (passive sniffing)."""
+    """Listen and monitor raw K-line traffic (passive sniffing).
+    Integrates with the main can_logger system when active for unified logging.
+    """
     print(f"\n{GREEN}=== K-line Listen / Monitor Mode ==={RESET}")
     print(f"{CYAN}This will passively monitor traffic on the K-line bus.{RESET}")
     print(f"{YELLOW}Note: K-line is usually quiet unless modules are woken up.{RESET}")
     print(f"{CYAN}Use Volvo Diagnostic Mode (option 8) first if you need to wake modules.{RESET}\n")
 
-    # Optional: log to a file
+    use_unified = False
     log_file = None
-    choice = input("Log traffic to file? (y/n): ").strip().lower()
-    if choice == "y":
-        import time as _time
-        ts = _time.localtime()
-        log_file = f"/logs/kline_{ts[0]}{ts[1]:02d}{ts[2]:02d}_{ts[3]:02d}{ts[4]:02d}{ts[5]:02d}.log"
-        print(f"{GREEN}Logging to {log_file}{RESET}")
+
+    if can_logger.logger.logging:
+        print(f"{GREEN}Active CAN logger detected. K-line traffic will be logged to the same session via log_kline().{RESET}")
+        choice = input("Also log to separate K-line file? (y/n): ").strip().lower()
+        if choice == "y":
+            import time as _time
+            ts = _time.localtime()
+            log_file = f"/logs/kline_{ts[0]}{ts[1]:02d}{ts[2]:02d}_{ts[3]:02d}{ts[4]:02d}{ts[5]:02d}.log"
+            print(f"{GREEN}Additional logging to {log_file}{RESET}")
+        use_unified = True
+    else:
+        choice = input("Log traffic to file? (y/n): ").strip().lower()
+        if choice == "y":
+            import time as _time
+            ts = _time.localtime()
+            log_file = f"/logs/kline_{ts[0]}{ts[1]:02d}{ts[2]:02d}_{ts[3]:02d}{ts[4]:02d}{ts[5]:02d}.log"
+            print(f"{GREEN}Logging to {log_file}{RESET}")
 
     print(f"{CYAN}Ctrl+C to stop.{RESET}\n")
 
     try:
-        kline.listen(duration_ms=None, print_raw=True, log_to_file=log_file)
+        if use_unified:
+            kline.listen(duration_ms=None, print_raw=True, log_to_file=log_file, logger=can_logger.logger)
+        else:
+            kline.listen(duration_ms=None, print_raw=True, log_to_file=log_file)
     except Exception as e:
         print(f"{RED}Error during K-line listen: {e}{RESET}")
 

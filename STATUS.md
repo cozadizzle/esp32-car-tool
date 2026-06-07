@@ -54,10 +54,14 @@ This is a living document of what is currently working, broken, or in progress.
 
 ### Hardware / Bus Visibility (Highest Pain Point Right Now)
 - **0 CAN frames on OBD** in real car tests (Volvo C70 engine running + relay activated + "100% gold" custom OBDII female connector wiring; same on Honda). 
-  - Driver reports clean status, no TX errors when not sending.
-  - Root likely: custom OBDII harness may have incomplete CAN H/L continuity, or Volvo CEM diagnostic relay + gateway not exposing full HS-CAN on OBD pins 6/14 without extra conditions.
-  - **Workaround known**: Direct tap at CEM connector B (White B7 = CAN H, Green B8 = CAN L for HS 250kbps). Twisted pair required.
-- **K-line**: Functional with DIY (series resistors ~1.9V on RX to GPIO16, 2N2222A NPN on TX from GPIO17). Sparse '02' bytes seen on both cars (appears to be real low-volume status traffic post-relay, not internal noise/echo — confirmed by tests).
+  - **Code-side root causes fixed (2026-06 session)**: MCP2515 driver never configured RXB0/RXB1 for receive-any (RXM=11 + BUKT rollover) in begin(); recv() polled the wrong register (RXB.CTRL FILHIT instead of CANINTF RX0IF/RX1IF) and cleared incorrectly. Recovery also failed to restore CNF + RX config. These were the primary reasons `can.recv()` always returned NOMESSAGE even if traffic was present at the transceiver. See mcp2515/__init__.py (begin/recv/check_and_recover) + constants (RX/INTF classes).
+  - **New diagnostics added**: Menu 20 + DEBUG_CAN_RECEIVE flag + dump_raw_can_status() / debug_can_receive() + live instrumentation in all hot paths (can_listen, Volvo mode, feed, logging). REPL: `main.DEBUG_CAN_RECEIVE=True; main.dump_raw_can_status(main.can); main.debug_can_receive(main.can, 200)`. Driver also has `can.enable_debug_recv(True)`.
+  - Remaining root is almost certainly hardware: custom OBDII harness CAN H/L (pins 6/14) continuity, or Volvo CEM diagnostic relay + gateway not exposing full HS-CAN on OBD without extra conditions.
+  - **Workaround known**: Direct tap at CEM connector B (White B7 = CAN H, Green B8 = CAN L for HS 250kbps). Twisted pair required. Use the new debug tools + Volvo mode (8) + K-line listen (19) together to confirm when RXIF/RXB bits go high.
+- **K-line**: Functional with DIY (series resistors ~1.9V on RX to GPIO16, 2N2222A NPN on TX from GPIO17). Sparse '02' bytes seen on both cars (appears to be real low-volume status traffic post-relay, not internal noise/echo — confirmed by tests). recv_kwp_frame + listen hardened (dual classic/nonstd framing, recv checksum _validate_frame, greedy/early-raw for sparse bytes, better notes in listen distinguishing "[raw bytes / sparse / partial (e.g. '02' status)]" vs parsed frames). See kline.py.
+- **No SD card** — Internal flash is the #1 practical limiter for long sessions. /logs/ fills.
+- No buttons/display/battery/enclosure.
+- **DIY K-line risks**: No TVS/spike protection. Car electrical is harsh. Upgrade to real transceiver (L9637 etc.) recommended before long or critical work.
 - **No SD card** — Internal flash is the #1 practical limiter for long sessions. /logs/ fills.
 - No buttons/display/battery/enclosure.
 - **DIY K-line risks**: No TVS/spike protection. Car electrical is harsh. Upgrade to real transceiver (L9637 etc.) recommended before long or critical work.
@@ -80,7 +84,8 @@ This is a living document of what is currently working, broken, or in progress.
 
 ## In Progress / Recent Focus
 
-- **Documentation for context handoff** (this session's primary task — README/STATUS/HARDWARE/ROADMAP + guides all refreshed).
+- **"Why no signal" investigation complete (MCP2515 + K-line + diagnostics)**: Full split-agent work (MCP2515 RX config + INTF-based recv + recovery fix + debug hooks; main.py debug menu 20 + live INTF instrumentation in all receive paths + REPL helpers; kline recv_kwp_frame + _validate_frame + listen robustness). Code now has the tools to distinguish wiring/relay problems from driver bugs on the next car session.
+- **Documentation for context handoff** (prior session) + this round of targeted fixes + debug visibility.
 - Strong RE tooling: unified CAN+K-line logging, K-line listen mode, smart GC, ISO-TP, Honda diag module (security+mem first).
 - Real car testing (Volvo roof + Honda 2003 CR-V) with user's actual OBDII connector + DIY K-line circuit.
 - DBC refinement from captures (Volvo roof states very detailed now).
@@ -112,6 +117,8 @@ See `ROADMAP.md`. For post-handoff:
 - Add basic safety prompts before any invasive ops.
 
 **For the next AI session**: Start by reading the key docs listed in README "Starting a Fresh AI Session". Then `git log` and explore the modules. The docs are deliberately written to let a new agent be productive in <5 minutes.
+
+**Note on recent fixes (use these tools on-car)**: The MCP2515 driver now actually receives (RX buffers configured for any traffic + correct INTF-based polling). K-line parser now surfaces sparse/partial + validates frames. New debug surface in main (menu 20 or REPL DEBUG_CAN_RECEIVE + helpers) + driver debug_recv let you watch CANINTF/RXB bits live during relay/traffic. Update this section after your next hardware session with what the bits showed.
 
 ---
 

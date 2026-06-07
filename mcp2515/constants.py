@@ -1,6 +1,10 @@
 """
 MCP2515 CAN Controller - Complete Constants
 Professional, clean, and exhaustive.
+
+Used by mcp2515/__init__.py for RX buffer config (RXM/BUKT), INTF polling in recv(),
+bitrate tables, etc. RXM=0b11 + BUKT config + correct INTF handling required for reliable
+frame receive on real vehicles (e.g. 250kbps Volvo).
 """
 
 from micropython import const
@@ -162,6 +166,9 @@ class RXB:
 
 # ====================== INTERRUPT FLAGS (CANINTF) ======================
 class INTF:
+    """Interrupt flags (REG.CANINTF = 0x2C).
+    Use RX0IF/RX1IF for recv() polling and clearing (NOT the RXBnCTRL FILHIT bits).
+    """
     RX0IF = const(0x01)
     RX1IF = const(0x02)
     TX0IF = const(0x04)
@@ -182,6 +189,10 @@ class TX:
 
 # ====================== RX BUFFER CONTROL BITS ======================
 class RX:
+    """RXBnCTRL bits (REG.RXB0CTRL=0x60, RXB1CTRL=0x70).
+    For begin(): set RXM1|RXM0 (0x60) to receive any std/ext msg (masks/filters off).
+    Combine with BUKT on RXB0 for rollover. FILHIT is status after rx; do not poll it for "msg ready".
+    """
     RXM0  = const(0x20)   # Receive mode bit 0
     RXM1  = const(0x40)   # Receive mode bit 1
     RXRTR = const(0x08)   # Remote transmission request

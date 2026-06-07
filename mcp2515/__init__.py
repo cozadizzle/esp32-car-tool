@@ -1,6 +1,6 @@
 from machine import Pin, SPI
 import time
-from .constants import REG, MODE, BITRATE, ERROR, TXB, RXB
+from .constants import REG, MODE, BITRATE, ERROR, TXB, RXB, RX, INTF
 
 
 class CANMessage:
@@ -19,6 +19,10 @@ class MCP2515:
         self.cs.init(Pin.OUT, value=1)
         if self.int_pin:
             self.int_pin.init(Pin.IN, Pin.PULL_UP)
+
+        # State for re-entrant begin/recover and debug
+        self._last_cnf = None
+        self._debug_recv = False  # set True (or via enable_debug_recv) to dump raw regs in recv() for car diag
 
     def _write_register(self, address: int, value: int):
         self.cs.value(0)
@@ -52,9 +56,23 @@ class MCP2515:
             return ERROR.WRONG_BITRATE
 
         cnf1, cnf2, cnf3 = BITRATE[key]
+        self._last_cnf = (cnf1, cnf2, cnf3)
         self._write_register(REG.CNF1, cnf1)
         self._write_register(REG.CNF2, cnf2)
         self._write_register(REG.CNF3, cnf3)
+
+        # Configure RX buffers for receive-any (critical: was missing entirely).
+        # Must be done while still in CONFIG mode, before final mode switch.
+        # RXM1|RXM0 (0x60) = receive all msgs (ignore filters/masks per datasheet).
+        # BUKT (0x04) on RXB0 enables rollover to RXB1 if RXB0 full.
+        # This ensures frames are not dropped before they reach buffers (root cause of 0 frames seen).
+        # Zero masks for clean state (RXM=11 bypasses but explicit is defensive).
+        self._write_register(RXB.CTRL[0], RX.RXM1 | RX.RXM0 | RX.BUKT)
+        self._write_register(RXB.CTRL[1], RX.RXM1 | RX.RXM0)
+        self._write_register(REG.RXM0SIDH, 0)
+        self._write_register(REG.RXM0SIDL, 0)
+        self._write_register(REG.RXM1SIDH, 0)
+        self._write_register(REG.RXM1SIDL, 0)
 
         self._write_register(REG.CANCTRL, mode)
 
@@ -102,8 +120,20 @@ class MCP2515:
     def check_and_recover(self) -> bool:
         status = self.get_status()
         if status["bus_off"]:
+            # Colors local (avoid UnboundLocal from print_status scope; makes recover standalone)
+            YELLOW = "\033[93m"
+            RESET = "\033[0m"
             print(f"{YELLOW}[MCP2515] Bus-off detected! Recovering...{RESET}")
             self.reset()
+            self._write_register(REG.CANCTRL, MODE.CONFIG)
+            if self._last_cnf:
+                cnf1, cnf2, cnf3 = self._last_cnf
+                self._write_register(REG.CNF1, cnf1)
+                self._write_register(REG.CNF2, cnf2)
+                self._write_register(REG.CNF3, cnf3)
+            # Re-apply RX buffer "receive all + rollover" config (otherwise recovery leaves chip deaf)
+            self._write_register(RXB.CTRL[0], RX.RXM1 | RX.RXM0 | RX.BUKT)
+            self._write_register(RXB.CTRL[1], RX.RXM1 | RX.RXM0)
             self._write_register(REG.CANCTRL, MODE.NORMAL)
             time.sleep_ms(50)
             return True
@@ -132,8 +162,23 @@ class MCP2515:
 
     # ==================== RECEIVE ====================
     def recv(self):
+        """Poll for received CAN frame.
+
+        Uses CANINTF.RXnIF flags (the correct interrupt bits set by hardware on rx)
+        instead of polling RXB.CTRL FILHIT (which is a post-reception status, not the
+        trigger for "message present"). Clears via CANINTF modify, not CTRL.
+
+        This was the main reason recv() returned NOMESSAGE even with traffic present.
+        Debug hook: if self._debug_recv, dumps raw CANINTF + RXBCTRL on every call.
+        """
+        canintf = self._read_register(REG.CANINTF)
+        if self._debug_recv:
+            r0 = self._read_register(RXB.CTRL[0])
+            r1 = self._read_register(RXB.CTRL[1])
+            print(f"[MCP2515] recv poll: CANINTF=0x{canintf:02X} RXB0CTRL=0x{r0:02X} RXB1CTRL=0x{r1:02X}")
+
         for i in range(2):
-            if self._read_register(RXB.CTRL[i]) & 0x01:
+            if canintf & (INTF.RX0IF if i == 0 else INTF.RX1IF):
                 sidh = self._read_register(RXB.SIDH[i])
                 sidl = self._read_register(RXB.SIDL[i])
 
@@ -151,7 +196,7 @@ class MCP2515:
                 for j in range(dlc):
                     data[j] = self._read_register(RXB.D0[i] + j)
 
-                self._modify_register(RXB.CTRL[i], 0x01, 0x00)
+                self._modify_register(REG.CANINTF, (INTF.RX0IF if i == 0 else INTF.RX1IF), 0x00)
                 return ERROR.OK, CANMessage(can_id, bytes(data), extended)  # bytes() here is cheap since we control the size
 
         return ERROR.NOMESSAGE, None
@@ -167,3 +212,12 @@ class MCP2515:
 
     def set_listenonly_mode(self):
         self.set_mode(MODE.LISTENONLY)
+
+    def enable_debug_recv(self, enabled: bool = True):
+        """Public helper to toggle raw recv debug (sets self._debug_recv).
+
+        Call e.g. can.enable_debug_recv(True) before a listen loop to see
+        CANINTF/RXBCTRL values on every poll. Useful for verifying frames
+        reach the MCP2515 on the car (Volvo 250kbps etc). Turn off for normal use.
+        """
+        self._debug_recv = bool(enabled)

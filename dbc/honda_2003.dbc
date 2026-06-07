@@ -1,7 +1,7 @@
 VERSION "2003 Honda CR-V AWD Automatic (2nd Gen, K24A1 + Real Time AWD) - Comprehensive Diagnostic DBC"
 
 BS_:
-    250000
+    500000   /* Honda powertrain / body / AWD typically 500 kbps on this generation. Volvo was 250 kbps. Match with can.begin() or reconfigure_can(). */
 
 BU_: Engine TCM AWD ABS Cluster Body HVAC Security
 

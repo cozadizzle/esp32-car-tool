@@ -101,7 +101,7 @@ We are in **late Phase 0 / early Phase 1** with excellent foundation + docs for 
 
 **Post-handoff immediate priorities** (for the next session/agent):
 
-1. **Solve CAN visibility** on the actual OBD connector (test continuity on pins 6/14; try direct CEM tap on Volvo white/green twisted pair B7/B8). This unblocks real powertrain logging on both target cars.
+1. **Solve CAN visibility** on the actual OBD connector (test continuity on pins 6/14; try direct CEM tap on Volvo white/green twisted pair B7/B8). *Driver receive logic (RXM/BUKT + CANINTF polling) + full debug instrumentation (menu 20, DEBUG_CAN_RECEIVE, dump_raw_can_status, debug_can_receive, enable_debug_recv) now in place from the 2026-06 "no signal" investigation.* Use them aggressively with Volvo mode (8) + K-line listen (19) + bg logging. This unblocks real powertrain logging on both target cars.
 2. **Integrate Honda diagnostics** into the menu (new option or submenu) so the full 0x27+memory flows are one keystroke away. Use isotp when multi-frame needed.
 3. **Capture real data aggressively** using bg logging (15/16) + feed (17) + K-line listen (19) + Volvo mode (8) + id_filter for diag traffic. Use on both cars (engine running, roof commands, AWD events). Feed discoveries back into DBCs and Honda key research.
 4. Add SD card support (biggest practical upgrade).

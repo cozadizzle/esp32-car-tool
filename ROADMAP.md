@@ -110,3 +110,48 @@ We are in **late Phase 0 / early Phase 1** with excellent foundation + docs for 
 **Handoff note**: All context for a new agent lives in the top-level .md files + docs/ + git log. See README "Starting a Fresh AI Session".
 
 See `ARCHITECTURE.md` for organization and `STATUS.md` for exact working/broken state.
+
+---
+
+## Host Client (New — 2026-06+)
+
+A full computer-side terminal TUI client is planned to dramatically improve the UX for serious reverse engineering and diagnostics work. It turns the device's excellent low-level capabilities (unified logging, Honda module, debug tools, DBCs) into a professional workstation experience.
+
+See `docs/HOST_CLIENT_PLAN.md` (detailed implementation plan, architecture, features mapped to this roadmap, UI inspired by rich keyboard TUIs with scrollback/command/skills/agentic capabilities, suggested file structure, tech stack using Textual + Rich + pyserial, phased MVP-first roadmap).
+
+Key benefits (directly addressing current pains and Phase 1 items):
+- Rich live traffic views + decoded signal dashboards (vs. raw serial spam or none).
+- Seamless log streaming/pull + one-command export to SavvyCAN / python-can / candump (solves 1.1 export gap).
+- Skills system for repeatable vehicle workflows (e.g. volvo-roof: auto relay+keep-alive+unified bg log + notes + DBC + export; honda-pcm: 500kbps profile + DIAG_ID_FILTER + full HondaDiagnosticSession orchestration with host key files).
+- Full integration of recent debug tools (menu 20 / reconfigure_can / DEBUG_CAN_RECEIVE) surfaced automatically or via /debug commands.
+- Background capture tasks + analysis "subagents" + plan-mode for complex RE sessions.
+- Unified interface (serial primary; WebREPL future) with slash commands, keyboard nav (vim-friendly), theming, profiles.
+- Honda diagnostics fully usable from host UI (no longer REPL-only).
+
+The client complements the device (does not replace on-device code) and is the recommended path for capture + analysis. Device remains the portable embedded core. Implementation will feed improvements back (e.g. structured log formats, more menu options if needed).
+
+**Status**: Plan complete (exploration + design done in plan mode). Ready for implementation.
+
+---
+
+**Note**: This document should be updated whenever major features land or significant problems are discovered. Host client plan lives alongside it for the full picture. Comprehensive guides now in `docs/` (USER_GUIDE.md, BENCH_TESTING_GUIDE.md, etc.) for usage and handoff.
+
+## Bench Testing & Emulation (New — 2026-06+)
+
+A major expansion direction: Use the device (and host client) for **bench testing modules over CAN** — emulating computers, ECUs, peripherals (e.g. head units/radios), spoofing, gateway behavior, capture-replay, and periodic "alive" message generation. This enables isolating a module (e.g. aftermarket radio) on the bench and making it think it's in the car, or testing integration without a full vehicle.
+
+See `docs/CAN_BENCH_TESTING_PLAN.md` (detailed research on commercial CAN-decoders like iDatalink Maestro, PAC AmpPRO, Metra/Axxess for steering wheel controls/climate/amp retention; technical spoofing/gateway techniques; current codebase gaps like basic send + strong logging/isotp/honda; phased feature ideas; safety) and the new `docs/BENCH_TESTING_GUIDE.md` (user workflows, examples, safety).
+
+**Implemented (2026-06+ Phase 1)**: Device menu 22 "Bench CAN Tools (BENCH ONLY)" with interactive periodic sender (send_can.py + PeriodicSender) and log replay (can_logger.replay_to_can with safety confirm). Client: ESPDevice bench methods + /bench* commands + basic integration with wireless status. See USER_GUIDE.md and code for usage.
+
+**DBC-Driven Alive Emulator (this task + polish)**: Full device (ALIVE_PROFILES from DBCs honda/volvo, bench_load_profile + can_logger notes + rate safety + menu/REPL + bg tick in feeds) + host (ESPDevice start_bench_emulator + tick + host profiles, TUI /bench-emulate + _bench_emu_worker for live ticks + generated frames in traffic pane alongside rx) + bench-radio-emulate skill. DBC-driven (IDs/signals + comments), safety-first, logging-first. See docs/CAN_BENCH_TESTING_PLAN.md for details + examples. Builds on partials.
+
+**Interactive Capture-Replay + "What-If" Mods (this task)**: Full host+device: enhanced device replay_to_can (log_file, mods raw: drop/fuzz/delay/scale/subset/dry, via REPL); host apply_mods (DBC signal encode for what-if + raw) + replay_log_as_traffic + send_can_frame; TUI /bench-replay-with-mods (args for fuzz/sig/drop etc) + GEN timeline/diff in traffic/viz (magenta captured-vs-gen); skills (capture-replay builtin); mod-aware export. Strong safety (dry, BENCH, audit, rate limits). See CAN_BENCH_TESTING_PLAN.md for details/examples.
+
+Ties directly to existing vision (README goals for spoofing/gateway/bench testing; ROADMAP Phase 1.2 injection/fuzzer/gateway/sim; Phase 4 ECU spoofing). Will leverage unified logging for capture, debug tools for validation, host skills for workflows (e.g. "bench-radio-emulate"), and WebREPL for host-driven sims.
+
+**Priorities (per plan)**: Safe periodic sender + log export (candump) + host replay skill first (done for Phase 1); then responder/gateway stubs, fuzzer, richer client UI/skills; full scripted emulation. Always start read-only, verify with real captures + loopback, strong interlocks + "BENCH ONLY" everywhere.
+
+**Next (host parallel + device)**: DBC-driven alive sets, gateway proxy, end-to-end "bench radio test" profile/skill, structured sim defs. Update DBCs with emulation metadata/examples (Volvo/Honda radio "present" IDs). Feed bench findings back to DBCs.
+
+## Host Client (New — 2026-06+)

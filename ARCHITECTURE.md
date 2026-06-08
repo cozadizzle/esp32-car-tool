@@ -15,18 +15,23 @@ It follows a simple "REPL with menus" model because:
 
 ```
 esp32-car-tool/
-├── main.py                 # Menu + orchestration (still the largest; ~520 lines).
-├── can_logger.py           # Logging (background, unified K-line via log_kline(), id_filter, add_note, smart gc).
+├── main.py                 # Menu + orchestration (now ~780 lines; includes wireless menu 5 with scan/connect, bench 22).
+├── can_logger.py           # Logging (background, unified K-line via log_kline(), id_filter, add_note, smart gc; + bench replay_to_can).
 ├── kline.py                # K-line (5-baud, Volvo relay, tester_present, listen() with logger hook).
 ├── honda_diagnostics.py    # Full Honda diag session (0x27 security algo first, memory R/W, isotp optional, state, gc, logger hooks).
 ├── isotp.py                # ISO-TP (multi-frame; SF/FF/CF/FC, ext addr, 29-bit, STmin, reuse buffers, WAIT handling).
 ├── dbc_engine.py           # DBC parser/decoder (CM_ comments, minimal decode, @0/@1).
 ├── dbc/                    # Per-vehicle (volvo roof heavy, honda AWD/CVT/powertrain heavy).
 ├── mcp2515/                # Driver.
-├── wifi.py / wifi_config.py
-├── send_can.py
-├── boot.py
-└── test_volvo_*.py
+├── wifi.py / wifi_config.py # Wireless (full scan/connect/save/status; multi-net NETWORKS, AUTO, WebREPL ready for host client).
+├── send_can.py             # Send + bench periodic/alive sender + bench_periodic_menu (menu 22) + DBC-driven ALIVE_PROFILES + bench_load_profile (Missing Module Alive Emulator).
+
+├── boot.py                 # Boot with optional auto WiFi/WebREPL.
+├── test_volvo_*.py         # Minimal test scripts.
+├── client/                 # Host TUI client (Textual-based; see client/README.md and docs/HOST_CLIENT_PLAN.md).
+│   ├── src/esp32_vehicle_client/  # Comms (device facade, transport serial/WebREPL, parsers), TUI (app, panes: traffic/signals_live/logs_mgmt), skills (engine + SKILL.md), models, export, config.
+│   └── skills/             # Grok-style (volvo-roof, honda-pcm, bench-*).
+└── docs/                   # Comprehensive guides (USER_GUIDE.md, BENCH_TESTING_GUIDE.md, LOGGING_GUIDE.md, REVERSE_ENGINEERING.md, plans).
 ```
 
 ### Key Observations

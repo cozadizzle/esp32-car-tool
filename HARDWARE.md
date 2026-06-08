@@ -38,8 +38,40 @@ This document describes the current hardware setup, pinouts, and known details f
 
 ### Connectivity
 - USB Serial (primary development interface via Thonny)
-- WiFi (STA mode supported)
-- WebREPL (can be started from menu)
+- WiFi (STA mode supported, robust manager in wifi.py)
+- WebREPL (improved; menu option 9 + option 5 integration; see below)
+
+### Wireless (WiFi + WebREPL) - Primary Path for Wireless-First + Host Client
+**Current implementation (2026-06 wireless enhancements):**
+- `wifi.py`: WiFiManager with auto-connect support (via wifi_config.AUTO_CONNECT), detailed full_status() (IP, MAC, RSSI, essid), get_ip/get_mac, graceful mDNS stub (dhcp_hostname or note; std MP builds have limited/no full mDNS responder).
+- `wifi_config.py`: SSID/PASS + AUTO_CONNECT + extensive comments on one-time `import webrepl_setup` (over serial USB) for password. Creates webrepl_cfg.py. Host client notes.
+- `boot.py`: Auto WiFi + WebREPL start block (if AUTO_CONNECT and webrepl_cfg present). Non-fatal.
+- `main.py`: Menu 5 is now rich "WiFi Menu (scan / connect / saved / status / WebREPL)": full wlan.scan() with RSSI-colored list + security (Open/WPA2 etc), password prompt (noted visible on serial), save to wifi_config.py (multi NETWORKS list + primary for compat), disconnect, full_status (dicts machine-friendly for host TUI e.g. connected/ip/mac/rssi/essid), manage saved, toggle AUTO, direct WebREPL. Post-connect save+WebREPL offer. Menu 9 improved "Start WebREPL..." with security warnings, cfg detection, exact ws://IP:8266/ instructions, host TUI note. Header shows IP when connected (via print_wireless_summary). esp_status includes wireless block + BT limitation note.
+- WebREPL: Starts on 8266. Use http://micropython.org/webrepl/ (enter ws://IP:8266/ + password). For security: **always run webrepl_setup first over serial** (never "no password").
+- Auto on boot: Set AUTO_CONNECT=True after configuring + webrepl_setup. Device boots ready for wireless REPL.
+- Host client support: Prints ready-to-use ws://IP info. Serial primary for password/setup (one-time). Future WebREPLTransport in host TUI (per docs/HOST_CLIENT_PLAN.md) for wireless rich UI (live views, skills, no USB tether).
+- Discovery: IP/MAC from menu 5/7 or wifi.full_status(). mDNS: best-effort (dhcp_hostname); for reliable use router lease table, mDNS app, or assign static IP in config. No complex mdns lib added (keep deps zero).
+
+**Setup steps for wireless (practical):**
+1. USB serial once: edit wifi_config.py (your SSID/PASS), run `import webrepl_setup`, set strong pw + E for boot (note: may touch boot.py; our auto logic survives).
+2. Reboot or menu 5 (new full WiFi menu) → 1.scan → select + enter pw → save option → WebREPL offer. Or manual connect.
+3. Use menu 5 options for scan/list/saved/manage/status/disconnect or menu 9 (or auto) to start WebREPL.
+4. From host: use the webrepl client page or (future) the TUI client over ws. Menu 5 status prints the ws:// ready for copy.
+
+**Tradeoffs / notes**: WebREPL is full Python REPL (bypass menu via exec if needed for host), but text/REPL based (host client adds the TUI polish). No auth on initial webrepl without setup. WiFi uses STA (joins existing network; needs router/AP for most use; ESP-NOW alt for no-router peer).
+
+### Bluetooth / BLE Limitations & Alternatives (S2 Specific)
+**ESP32-S2 Mini has NO Bluetooth hardware at all** (confirmed: no BT/BLE radio in silicon; only WiFi). See searches + Espressif docs. Native `bluetooth` module or BLE GATT REPL impossible on this board.
+- **Current solution (prioritized)**: WiFi + robust WebREPL (above). This is the practical wireless REPL path for the host TUI client. Pure WiFi improvements (auto, status, mDNS hints, security) were focus.
+- **Alternatives for "REPL over Bluetooth"**:
+  - **External BLE UART module** (e.g. HM-10 / AT-09 / CC2541 clones): Wire to spare UART (e.g. UART2 on available GPIOs like 3/4 or 13/14; check free pins beyond CAN/K-line/SPI). Use AT commands for BLE serial emulation (pair as "BLE UART"), then on host treat as virtual serial or custom. On-device: simple UART read/write loop for REPL proxy (not full webrepl; implement custom REPL-over-BLE or forward). Adds wiring complexity, power, another module. Not "native".
+  - **Migrate board**: ESP32-S3 (or S3 Mini) has BLE (but **no Classic BT**). Use `bluetooth` module in MP for GATT service (e.g. Nordic UART Service / NUS for REPL-like). Would allow BLE REPL stub/service. S3 also faster/more RAM. Update pins in code/HARDWARE if switching. C3 similar (BLE).
+  - **ESP-NOW** (WiFi-based, no AP/router needed): `import espnow` available in MP for ESP32. Peer-to-peer broadcast/unicast (MAC addressed). Can implement custom lightweight "REPL" or command channel (e.g. send exec snippets, recv results) between device + host (host needs ESP-NOW capable too, e.g. another ESP or Linux driver). Good for direct wireless without infrastructure; lower latency than full TCP/WebREPL in some cases. Not a drop-in REPL (would need protocol layer on top of espnow.send/recv + irq). Viable future add for no-router field use.
+  - **Add-on / hybrid**: USB BLE dongle on host side + WiFi on device (current); or full custom.
+- **Recommendation**: Stick with WiFi/WebREPL for now (robust, no extra hardware, directly supports host client plan). Documented path exists for BT boards or external. No BLE code added to device (wouldn't run on S2); placeholder comments + this section instead.
+- Update: If moving to S3, add ble_repl.py or integrate bluetooth module + GATT REPL service (NUS or custom characteristic for exec/eval).
+
+See also: wifi_config.py comments, main.py wireless funcs, ROADMAP host client WebREPL future.
 
 ---
 
@@ -155,9 +187,11 @@ When adding SD card, display, buttons, etc., document the additional pins here a
 - **Better Protection** — CAN and K-line transceiver chips with proper isolation.
 
 ### Possible Future Hardware Variants
-- ESP32-S3 or ESP32-C3 for more performance / features.
+- **ESP32-S3 (or S3 Mini)**: Recommended for Bluetooth path. Adds BLE radio (use `bluetooth` MP module for GATT REPL / NUS service as "REPL over Bluetooth" alternative or complement to WebREPL). Also more RAM/CPU. See "Bluetooth / BLE Limitations" section above. Pins mostly compatible but verify SPI/UART.
+- ESP32-C3: Similar BLE, RISC-V core.
 - Dual CAN bus support (some vehicles have multiple networks).
 - OBD-II connector direct integration.
+- External BLE module on S2 (UART add-on) as stopgap if staying on current board.
 
 ---
 

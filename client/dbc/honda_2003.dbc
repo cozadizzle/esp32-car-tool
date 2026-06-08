@@ -1,0 +1,14 @@
+VERSION "Honda 2003 CR-V AWD focus (subset for MVP host client)"
+
+BS_:
+    500000
+
+BU_: PCM AWD
+
+BO_ 640 RealTimeAWD: 8 AWD
+ SG_ FrontLeftSpeed  : 0|16@1+ (0.01,0) [0|655] "km/h?" AWD
+ SG_ RearLeftSpeed   : 16|16@1+ (0.01,0) [0|655] "km/h?" AWD
+CM_ BO_ 640 "Real Time AWD data (0x280)";
+
+BO_ 280 AWDStatus: 8 AWD
+ SG_ AWDMode : 0|4@1+ (1,0) [0|15] "" AWD

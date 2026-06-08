@@ -1,0 +1,19 @@
+VERSION "Volvo C70 2000 Roof focus (subset for host client MVP)"
+
+BS_:
+    250000
+
+BU_: CRM
+
+BO_ 672 ConvertibleTopStatus: 8 CRM
+ SG_ RoofState             : 0|4@1+  (1, 0)   [0|15]  "" CRM
+ SG_ MovementDirection     : 4|2@1+  (1, 0)   [0|3]   "" CRM
+ SG_ MovementPhase         : 6|2@1+  (1, 0)   [0|3]   "" CRM
+ SG_ TopFullyOpen          : 8|1@1+  (1, 0)   [0|1]   "" CRM
+ SG_ TopFullyClosed        : 9|1@1+  (1, 0)   [0|1]   "" CRM
+ SG_ TonneauCoverClosed    : 10|1@1+ (1, 0)   [0|1]   "" CRM
+CM_ BO_ 672 "Convertible roof status from CRM module";
+CM_ SG_ 672 RoofState "0=Unknown 1=Closed 2=Open 3=Moving 4=Fault etc (see full DBC)";
+
+BO_ 512 EngineData1: 8 Engine
+ SG_ EngineRPM : 0|16@1+ (0.25,0) [0|16383] "rpm" Engine

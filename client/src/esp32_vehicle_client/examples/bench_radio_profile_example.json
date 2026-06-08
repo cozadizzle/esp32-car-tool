@@ -1,0 +1,66 @@
+{
+  "volvo_c70_radio_bench": {
+    "name": "volvo_c70_radio_bench",
+    "bench_only": true,
+    "bitrate": 250000,
+    "dbc": "volvo_c70_2000.dbc",
+    "description": "Vehicle-specific bench test profile for emulating Volvo C70 (P80) car-side CAN for isolated aftermarket head unit/radio. Based on iDatalink Maestro / PAC RP4 / Metra style integration: retain SWC, climate display/control, amp, vehicle info (speed, ignition, doors) without faults. Capture real traffic first (use id_filter + add_note on button presses/climate changes), refine IDs/data from DBC (e.g. VehicleSpeed 0x280, HVAC 0x5AA? adapt from Honda example or Volvo cluster). Use for testing aftermarket HU retains factory features on bench (power+CAN only).",
+    "periodics": [
+      {"id": 0x280, "data_hex": "00 00 00 00 00 00 00 00", "interval_ms": 100, "desc": "Vehicle speed / basic cluster data (adapt from DBC VehicleSpeed 0x280; update with real capture for mph scaling)"},
+      {"id": 0x578, "data_hex": "01 01 01 00 00 00 00 00", "interval_ms": 200, "desc": "VehicleConditions (ignition on, engine running, speed OK, doors closed, battery OK - from DBC 0x578/1400 equiv)"},
+      {"id": 0x5AA, "data_hex": "05 02 01 00 4B 00 00 00", "interval_ms": 500, "desc": "HVACStatus (blower, mode, AC, temp - adapt; for climate retention on HU touchscreen)"},
+      {"id": 0x510, "data_hex": "00 00 00 00 00 00 00 00", "interval_ms": 100, "desc": "Example amp-alive / radio present heartbeat (research specific ID from PAC/Axxess for Volvo; prevents disable)"},
+      {"id": 0x2A0, "data_hex": "00 00 00 00 00 00 00 00", "interval_ms": 250, "desc": "Roof/ body status context (if relevant for conv; or replace with SWC idle status)"}
+    ],
+    "responders": [
+      {"match_id": 0x7E0, "match_data_prefix": "", "response_id": 0x7E8, "response_data_hex": "02 7E 00 00 00 00 00 00", "desc": "Simple tester present / keepalive responder stub (generalize; use isotp for full UDS if HU queries)"},
+      {"match_id": 0x123, "match_data_prefix": "02 10", "response_id": 0x321, "response_data_hex": "06 50 01 00 00 00 00 00", "desc": "Diag session positive response example"}
+    ],
+    "gateway_rules": {
+      "forward_ids": [],
+      "spoof_ids": {},
+      "modify_on_forward": {},
+      "listen_only_for_diff": true,
+      "note": "With single CAN, 'proxy' = generate car emulation + respond to module queries on shared bench bus. For true dual-side gateway use dual MCP or host python-can bridge. Forward would retransmit selected module frames (risk echo - use filter)."
+    },
+    "injection_map": {
+      "swc_vol_up": {"id": 0x1A0, "data_hex": "01 01 00 00 00 00 00 00", "desc": "Sim SWC volume up press (research exact Volvo SWC ID from capture; iDatalink translates this to HU)"},
+      "swc_vol_down": {"id": 0x1A0, "data_hex": "01 02 00 00 00 00 00 00", "desc": "SWC vol down"},
+      "swc_next": {"id": 0x1A0, "data_hex": "01 03 00 00 00 00 00 00", "desc": "SWC track next"},
+      "climate_fan_up": {"id": 0x5AA, "data_hex": "06 02 01 00 4B 00 00 00", "desc": "Sim climate fan increase command/status (or separate command ID from cluster/HVAC)"},
+      "amp_enable": {"id": 0x510, "data_hex": "01 00 00 00 00 00 00 00", "desc": "Trigger amp on / retention signal"},
+      "ignition_toggle": {"id": 0x578, "data_hex": "00 00 00 00 00 00 00 00", "desc": "Toggle ignition state for HU wake/sleep test"}
+    },
+    "dangerous_signals": ["0x100 airbag", "brake related", "steering angle critical"],
+    "safety": {
+      "interlock": "Explicit bench_only=true; refuse if not. User must type BENCH confirm. No safety IDs in periodics/injects by default. Verify first with real captures + DBC + aftermarket interface reverse (what frames does HU expect for no DTCs, SWC work, climate display, amp no fault). Dry-run mode supported. Audit via unified logger notes on all injects/events.",
+      "verify_first": "Use device logger + host /volvo-roof or capture + /export + analyze to get real radio/HU relevant frames before bench use. Update this profile data_hex with observed.",
+      "use_case": "Isolated aftermarket HU (e.g. Pioneer + iDatalink equiv) on bench: power+CAN to ESP32. Load profile, start generators, inject button/climate, watch HU behavior + CAN responses in traffic/signals for 'as in car' operation. Export report with diffs/faults for RE of integration module or HU firmware."
+    },
+    "dry_run_default": false
+  },
+  "honda_crv_radio_bench": {
+    "name": "honda_crv_radio_bench",
+    "bench_only": true,
+    "bitrate": 500000,
+    "dbc": "honda_2003.dbc",
+    "description": "Honda 2003 CR-V radio bench profile for aftermarket HU emulation (SWC, climate, amp, gauges, RAP). Adapt from PAC/iDatalink for Honda. HVAC at 0x5AA, VehicleConditions 0x578, etc from DBC. Capture real with notes on events.",
+    "periodics": [
+      {"id": 0x280, "data_hex": "00 00 00 00 00 00 00 00", "interval_ms": 100, "desc": "AWD/RealTime status or speed equiv (adapt 0x280/640 from DBC)"},
+      {"id": 0x578, "data_hex": "01 01 01 00 00 00 00 00", "interval_ms": 200, "desc": "VehicleConditions ignition etc"},
+      {"id": 0x5AA, "data_hex": "05 02 01 00 4B 00 00 00", "interval_ms": 500, "desc": "HVACStatus from DBC"},
+      {"id": 0x200, "data_hex": "00 00 00 00 00 00 00 00", "interval_ms": 100, "desc": "Example radio/amp presence (Honda specific research needed)"}
+    ],
+    "responders": [
+      {"match_id": 0x7E0, "match_data_prefix": "", "response_id": 0x7E8, "response_data_hex": "02 7E 00 00 00 00 00 00", "desc": "tester present stub"}
+    ],
+    "gateway_rules": {"forward_ids": [], "listen_only_for_diff": true},
+    "injection_map": {
+      "swc_vol_up": {"id": 0x1A0, "data_hex": "01 01 00 00 00 00 00 00", "desc": "Honda SWC vol up (capture to confirm ID)"},
+      "climate_ac_toggle": {"id": 0x5AA, "data_hex": "05 02 00 00 4B 00 00 00", "desc": "AC request toggle"}
+    },
+    "dangerous_signals": [],
+    "safety": {"interlock": "bench_only; confirm BENCH; capture first", "verify_first": "Real captures + DBC refinement before use."},
+    "dry_run_default": false
+  }
+}

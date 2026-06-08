@@ -1,6 +1,6 @@
 # Current Project Status
 
-**Last Updated:** 2026-06-03 (pre-handoff / context reset prep)
+**Last Updated:** 2026-06-07 (post sub-agents + docs push)  [Updated with full wireless menu 5 (scan/connect/passwords/multi-net), bench menu 22 + initial Phase 1 impl (periodic + replay in device, client /bench hooks), DBC-Driven "Missing Module" Alive Emulator fully implemented + polished (device profiles+load+bg+menu from DBCs, host facade+TUI /bench-emulate + worker + generated monitoring, skill, host profiles, docs). See docs/CAN_BENCH_TESTING_PLAN.md + updated ROADMAP. Feature complete per vision for aftermarket radio bench testing. ]
 
 This is a living document of what is currently working, broken, or in progress.
 
@@ -26,7 +26,7 @@ This is a living document of what is currently working, broken, or in progress.
 ### Protocol Modules (Standalone + Ready)
 - **ISO-TP** (isotp.py) — Complete (SF/FF/CF/FC, extended addr, 29-bit, precise STmin us/ms, WAIT swallow, buffer reuse, error recovery, logger hook). Hardened for ESP32.
 - **HondaDiagnosticSession** (honda_diagnostics.py) — Services implemented in user 1-4 order + expansions:
-  1. 0x27 SecurityAccess (real multiplicative-modular + XOR algo from research + HondaSecurity key DB + load_keys_from_text matching ECUS_KEYS format)
+  1. 0x27 SecurityAccess (real multiplicative-modular + XOR algo from research + HondaSecurity key DB + load from text matching ECUS_KEYS format)
   2. 0x3E TesterPresent + keep_alive / keep_session_alive
   3. 0x23 ReadMemoryByAddress (3+1 / 4+2 SH705x formats + 0x78 retry) + Write stub (dangerous, guarded)
   4. + 0x10/11 (session/reset), 0x1A/0x22 DID read (legacy+UDS), 0x2E write DID, 0x31 Routine, full state/NRC/gc/logger integration
@@ -39,9 +39,9 @@ This is a living document of what is currently working, broken, or in progress.
 - Subaru starter DBC exists.
 
 ### Usability
-- Menu 1-19 complete and colored. Background + feed workflow is practical.
-- WebREPL + WiFi supported.
-- ESP status (RAM/flash/temp) + force GC in menu.
+- Menu 1-21 complete and colored. Background + feed workflow is practical.
+- **Wireless (WiFi + WebREPL) enhanced for wireless-first + host client**: Menu 5= full "WiFi Menu (scan/connect/saved/status/WebREPL)" (wlan.scan() results w/ colored RSSI/signal bars + auth security types, pw prompt w/ visibility note, connect, save/remove to wifi_config.py for multi NETWORKS+primary, disconnect, full_status() returning machine-friendly dicts e.g. for host TUI parsers, post-connect save+WebREPL offers, toggle AUTO, error handling/colors). Menu 9 improved (cfg detection, pw warnings, ws://IP instructions, host TUI note). Header shows live IP. esp_status has wireless section. wifi.py robust (auto in init, full methods incl. scan/save/get_full_status_dict, mDNS stub). wifi_config + boot.py support AUTO_CONNECT + auto WebREPL + NETWORKS. Security: webrepl_setup guidance (no more default none). Prints host-ready info. (See HARDWARE.md new Wireless + Bluetooth sections.) Bench use: full WiFi flow no vehicle needed.
+- ESP status (RAM/flash/temp + wireless) + force GC in menu.
 
 ---
 
@@ -62,9 +62,8 @@ This is a living document of what is currently working, broken, or in progress.
 - **No SD card** — Internal flash is the #1 practical limiter for long sessions. /logs/ fills.
 - No buttons/display/battery/enclosure.
 - **DIY K-line risks**: No TVS/spike protection. Car electrical is harsh. Upgrade to real transceiver (L9637 etc.) recommended before long or critical work.
-- **No SD card** — Internal flash is the #1 practical limiter for long sessions. /logs/ fills.
-- No buttons/display/battery/enclosure.
-- **DIY K-line risks**: No TVS/spike protection. Car electrical is harsh. Upgrade to real transceiver (L9637 etc.) recommended before long or critical work.
+- **Wireless setup still requires initial serial**: Password (webrepl_setup) + first wifi_config edit best done over USB. (Thereafter wireless REPL ok; host client primary user path.)
+- **No native Bluetooth on S2**: Confirmed hardware limitation (no radio). WiFi/WebREPL is the implemented wireless solution. External BLE UART / ESP-NOW / S3 board paths documented in HARDWARE.md (no code stubs added to avoid non-functional on current hardware).
 
 ### Safety & Risk
 - Minimal guardrails on send paths or diagnostic writes (Honda write_memory stub refuses + warns; still dangerous if implemented).
@@ -90,6 +89,9 @@ This is a living document of what is currently working, broken, or in progress.
 - Real car testing (Volvo roof + Honda 2003 CR-V) with user's actual OBDII connector + DIY K-line circuit.
 - DBC refinement from captures (Volvo roof states very detailed now).
 
+- **Host client planning (2026-06)**: Detailed plan created in `docs/HOST_CLIENT_PLAN.md`. ... (serial/WebREPL + ...).
+- **Device wireless enhancements (2026-06)**: Made ESP32 side wireless-practical for the parallel host TUI client: WiFi/WebREPL prioritized (robust status, auto-connect, menu integration, boot support, security via webrepl_setup guidance + cfg detection). Full documentation of S2 BT limitation + alternatives (no native BLE REPL possible; WiFi-first + future paths). Changes support WebREPLTransport in client without breaking serial. Focused on practicality (IP visible, one-command wireless REPL, host notes printed).
+
 ---
 
 ## Open Questions / Decisions Needed
@@ -101,6 +103,7 @@ This is a living document of what is currently working, broken, or in progress.
 5. **Safety** — Interlocks + confirmations before any write/inject/spoof (especially roof module, PCM).
 6. **Physical device** — Display/buttons/battery/SD path.
 7. **Multi-session AI dev** — Docs + git + explicit handoff instructions (README) are the current solution. This update is part of that.
+8. **Host client implementation** — See `docs/HOST_CLIENT_PLAN.md` for open questions (serial parsing robustness, host DBC strategy vs cantools, WebREPL depth, viz depth in MVP, packaging). Client will complement (not replace) device.
 
 ---
 
@@ -116,10 +119,16 @@ See `ROADMAP.md`. For post-handoff:
 - Improve log export (candump / SavvyCAN friendly) + replay.
 - Add basic safety prompts before any invasive ops.
 
+**Host client (new high-leverage path)**: Per `docs/HOST_CLIENT_PLAN.md`, the TUI client will provide the rich interface, export, skills/automation, and debug leverage that makes the above dramatically more productive than raw Thonny + manual copies. Start client MVP (connect + live traffic + logging control + basic export + debug surfacing) in parallel or as primary UX for RE work. Device remains the embedded protocol engine.
+
 **For the next AI session**: Start by reading the key docs listed in README "Starting a Fresh AI Session". Then `git log` and explore the modules. The docs are deliberately written to let a new agent be productive in <5 minutes.
 
 **Note on recent fixes (use these tools on-car)**: The MCP2515 driver now actually receives (RX buffers configured for any traffic + correct INTF-based polling). K-line parser now surfaces sparse/partial + validates frames. New debug surface in main (menu 20 or REPL DEBUG_CAN_RECEIVE + helpers) + driver debug_recv let you watch CANINTF/RXB bits live during relay/traffic. Update this section after your next hardware session with what the bits showed.
 
+**Host client note**: Use the client (once implemented) + device's debug tools together during captures. The plan details exact integration points. Device wireless improvements (WebREPL robustness, status, auto, security guidance, IP printing) directly enable the "WebREPL future" transport + wireless-rich UX in the TUI client (serial remains for bootstrap). Client is still recommended UX even with wireless device.
+
 ---
 
 **Note**: This document should be updated whenever major features land or significant problems are discovered.
+
+See `docs/HOST_CLIENT_PLAN.md` for the detailed design of the recommended computer-side terminal client (TUI with Grok-TUI-inspired UX for live views, skills, agentic workflows, and export). It directly addresses many current weaknesses in usability, visualization, log management, and automation while leveraging every strength of the on-device code.

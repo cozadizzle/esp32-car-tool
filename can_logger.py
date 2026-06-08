@@ -15,6 +15,9 @@ import time
 import os
 import gc
 
+from mcp2515 import CANMessage
+from mcp2515.constants import ERROR
+
 class CANLogger:
     def __init__(self):
         self.logging = False
@@ -198,6 +201,154 @@ class CANLogger:
         except Exception as e:
             print("Error listing logs:", e)
 
+    def replay_to_can(self, can_interface, speed_factor: float = 1.0, max_frames: int = 0, confirm: bool = True,
+                      log_file: str = None, mods: dict = None, dry_run: bool = False):
+        """
+        BENCH-ONLY: Replay this log's CAN frames to the CAN bus at original relative timing (scaled by speed_factor).
+        Parses the logger's own text format. Skips KLINE lines and notes.
+        Use for capture-replay bench testing (e.g. replay "car side" traffic to isolated radio/module).
+        Supports what-if mods (drop, fuzz raw bytes, extra delay, subset, inject stubs) + dry_run for safety.
+        DBC signal-level mods best done on host (apply_mods) then export/use raw replay here; raw mods here for device-driven.
+        SAFETY: rate-limited, bench-only, confirm by default (even dry). Never on live vehicle. Use loopback to test.
+        """
+        if confirm:
+            print(RED + "!!! BENCH-ONLY REPLAY !!!" + RESET)
+            print(YELLOW + "This will inject traffic from the log onto the CAN bus." + RESET)
+            if dry_run:
+                print(CYAN + "(DRY-RUN: will log planned sends, NO actual TX)" + RESET)
+            print("Ensure you are on an isolated bench setup (no real vehicle modules that could be affected).")
+            ans = input("Type 'BENCH' to proceed: ").strip()
+            if ans != "BENCH":
+                print("Aborted.")
+                return 0
+
+        # Support explicit log_file (fixes prior menu usage that ignored fname; enables replay arbitrary saved log)
+        file_path = None
+        if log_file:
+            if "/" not in str(log_file) and not str(log_file).startswith(self.log_dir):
+                file_path = "{}/{}".format(self.log_dir, log_file)
+            else:
+                file_path = log_file
+        elif self.filename:
+            file_path = self.filename
+        if not file_path or not os.path.exists(file_path):
+            print(RED + "No log loaded or file missing." + RESET)
+            return 0
+
+        print(f"Replaying {file_path} (speed x{speed_factor}) ... Ctrl+C to stop." + (" [DRY]" if dry_run else ""))
+        sent = 0
+        last_ts = 0
+        try:
+            with open(file_path, "r") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "KLINE" in line:
+                        continue
+                    # Parse [rel_ms] ID DLC data ...
+                    try:
+                        if not line.startswith("["):
+                            continue
+                        close = line.find("]")
+                        if close < 0:
+                            continue
+                        rel = int(line[1:close].strip())
+                        rest = line[close+1:].strip().split()
+                        if len(rest) < 3:
+                            continue
+                        can_id = int(rest[0], 16)
+                        dlc = int(rest[1])
+                        data_hex = "".join(rest[2:2+dlc])
+                        data = bytes.fromhex(data_hex) if data_hex else b""
+                        if dlc and len(data) != dlc:
+                            data = data[:dlc]
+                    except Exception:
+                        continue
+
+                    # --- What-If Mods (raw level for device replay; host does DBC signal + viz) ---
+                    if mods:
+                        drop_list = mods.get("drop_ids") or mods.get("drop") or []
+                        if can_id in drop_list:
+                            continue
+                        sub = mods.get("subset") or {}
+                        if sub.get("ids") and can_id not in sub.get("ids"):
+                            continue
+                        sm = sub.get("start_ms", 0) or 0
+                        em = sub.get("end_ms")
+                        if rel < sm or (em is not None and rel > em):
+                            continue
+                        data = self._apply_fuzz(data, can_id, mods)
+
+                    # Timing (original deltas + scale + optional global extra delay for what-if)
+                    extra_delay = 0.0
+                    if mods:
+                        extra_delay = float(mods.get("delay_add_ms") or 0) / 1000.0
+                    delay = (rel - last_ts) / 1000.0 / max(speed_factor, 0.1) + extra_delay
+                    if delay > 0:
+                        time.sleep(delay)
+                    last_ts = rel
+
+                    if dry_run:
+                        mnote = " [MODDED]" if mods else ""
+                        print(f"[DRY {rel:08d}] 0x{can_id:03X} {dlc} {data.hex()}{mnote}")
+                        sent += 1
+                        if max_frames and sent >= max_frames:
+                            break
+                        if sent % 50 == 0:
+                            print(f"  Would replay {sent} frames...")
+                        continue
+
+                    msg = CANMessage(can_id=can_id, data=data)
+                    ret = can_interface.send(msg)
+                    if ret == ERROR.OK:
+                        sent += 1
+                        if max_frames and sent >= max_frames:
+                            break
+                    else:
+                        print(f"Send error on frame {sent}: {ret}")
+
+                    if sent % 50 == 0:
+                        print(f"  Replayed {sent} frames...")
+
+        except KeyboardInterrupt:
+            print("\nReplay stopped by user.")
+        except Exception as e:
+            print("Replay error:", e)
+        finally:
+            print(f"Replay complete. Sent {sent} frames." + (" (dry-run)" if dry_run else ""))
+            return sent
+
+    def _apply_fuzz(self, data: bytes, can_id: int, mods: dict | None) -> bytes:
+        """Apply simple raw byte fuzz rules for what-if (e.g. simulate faulty sensor value)."""
+        if not mods or not data:
+            return data
+        fuzz = mods.get("fuzz") or mods.get("fuzz_raw") or {}
+        rules = fuzz.get(can_id) or fuzz.get(hex(can_id)) or []
+        if not rules:
+            return data
+        if not isinstance(rules, (list, tuple)):
+            rules = [rules]
+        d = bytearray(data)
+        try:
+            import random
+        except Exception:
+            random = None
+        for r in rules:
+            try:
+                pos = int(r.get("byte", r.get("pos", 0)))
+                mask = int(r.get("mask", 0xFF))
+                if r.get("rand", False) or str(r.get("mode", "")).lower() == "rand":
+                    if random:
+                        val = random.randint(0, 255) & mask
+                    else:
+                        val = (time.ticks_ms() & 0xFF) & mask  # fallback jitter
+                else:
+                    val = int(r.get("val", 0)) & mask
+                if 0 <= pos < len(d):
+                    d[pos] = (d[pos] & ~mask) | val
+            except Exception:
+                pass
+        return bytes(d)
+
     def dump_log(self, filename):
         """Print the contents of a log file to the terminal."""
         path = "{}/{}".format(self.log_dir, filename)
@@ -267,3 +418,8 @@ def status():
 
 def gc_collect(threshold_kb=None, force=False):
     logger.gc_collect(threshold_kb, force)
+
+def replay_to_can(can_interface, speed_factor: float = 1.0, max_frames: int = 0, confirm: bool = True,
+                  log_file: str = None, mods: dict = None, dry_run: bool = False):
+    """Module-level convenience wrapper (matches other fns + existing main.py calls)."""
+    return logger.replay_to_can(can_interface, speed_factor, max_frames, confirm, log_file, mods, dry_run)

@@ -21,7 +21,7 @@ RESET  = "\033[0m"
 # ====================== GLOBAL STATE ======================
 current_dbc = "none"
 
-wifi = WiFiManager()
+wifi = WiFiManager()  # Auto-connects if wifi_config.AUTO_CONNECT (wireless-first support)
 kline = KLine()
 
 # ====================== DEBUG FLAGS (DIAGNOSTIC) ======================
@@ -37,7 +37,7 @@ DEBUG_CAN_RECEIVE = False
 
 # ====================== SETUP ======================
 print("\n" + BOLD + CYAN + "=== ESP32 Multi-Tool (Flipper Zero Style) ===" + RESET)
-print(YELLOW + "Version 0.1 - CAN + DBC + K-line + WiFi" + RESET)
+print(YELLOW + "Version 0.1 - CAN + DBC + K-line + WiFi/WebREPL (wireless-first)" + RESET)
 print(BOLD + "="*55 + RESET + "\n")
 
 print("Initializing hardware...")
@@ -61,7 +61,11 @@ print(GREEN + "✅ DBC Engine ready" + RESET + "\n")
 
 # ====================== MENU ======================
 def get_wifi_status():
-    return GREEN + "w:$" + RESET if wifi.connected else YELLOW + "w:?" + RESET
+    # Use enhanced summary from WiFiManager (shows IP when available for wireless visibility)
+    try:
+        return wifi.print_wireless_summary()
+    except:
+        return GREEN + "w:$" + RESET if wifi.connected else YELLOW + "w:?" + RESET
 
 def get_dbc_status():
     name = current_dbc
@@ -83,11 +87,11 @@ def show_menu():
     print(" 2. " + YELLOW + "Send single CAN message" + RESET)
     print(" 3. " + YELLOW + "Print MCP2515 status" + RESET)
     print(" 4. " + YELLOW + "Load DBC" + RESET)
-    print(" 5. " + YELLOW + "WiFi Connect / Status" + RESET)
+    print(" 5. " + YELLOW + "WiFi Menu (scan / connect / saved / status / WebREPL)" + RESET)
     print(" 6. " + YELLOW + "Reboot device" + RESET)
     print(" 7. " + YELLOW + "ESP Status / Settings" + RESET)
     print(" 8. " + YELLOW + "Volvo Diagnostic Mode (K-line + CAN)" + RESET)
-    print(" 9. " + YELLOW + "Start WebREPL (no password)" + RESET)
+    print(" 9. " + YELLOW + "Start WebREPL (secure; run webrepl_setup first!)" + RESET)
     print("10. " + YELLOW + "Start CAN Logging (raw)" + RESET)
     print("11. " + YELLOW + "Start CAN Logging (with DBC decode)" + RESET)
     print("12. " + YELLOW + "Stop Logging & Save" + RESET)
@@ -100,6 +104,7 @@ def show_menu():
     print("19. " + YELLOW + "K-line Listen / Monitor traffic (integrates with logger)" + RESET)
     print("20. " + YELLOW + "Debug CAN registers (dump + toggle live debug)" + RESET)  # DIAGNOSTIC: added Task 2 2026-06 review; reuses/extends status idea without breaking 0-19
     print("21. " + YELLOW + "Reconfigure CAN bitrate (e.g. 250k Volvo <-> 500k Honda)" + RESET)
+    print("22. " + YELLOW + "Bench CAN Tools (periodic sender + log replay - BENCH ONLY)" + RESET)
     print(" 0. " + YELLOW + "Exit to REPL" + RESET)
     print(BOLD + CYAN + "╚══════════════════════════════════════════════════════╝" + RESET)
     print("   " + dbc_stat)
@@ -124,7 +129,7 @@ def main_menu():
             input("\n" + BOLD + "Press Enter to return..." + RESET)
         elif choice == "5":
             wifi_connect_mode()
-            input("\n" + BOLD + "Press Enter to return..." + RESET)
+            # Note: wifi menu is self-contained (internal loop + backs); no extra pause here unlike simple actions.
         elif choice == "6":
             print(YELLOW + "Rebooting..." + RESET)
             time.sleep_ms(500)
@@ -179,6 +184,26 @@ def main_menu():
             except Exception as e:
                 print(RED + f"Error: {e}" + RESET)
             input("\n" + BOLD + "Press Enter to return..." + RESET)
+        elif choice == "22":
+            # BENCH-ONLY CAN tools (periodic "alive" sender + replay + gateway proxy for radio bench).
+            # See docs/CAN_BENCH_TESTING_PLAN.md + BENCH_TESTING_GUIDE.md
+            # Use for full end-to-end emulation of car CAN side for isolated aftermarket HU/radio
+            # (periodic + proxy/respond + inject SWC/climate/amp events + fault diff detect).
+            from send_can import bench_periodic_menu, bench_gateway_menu
+            bench_periodic_menu(can)
+            # After periodic, offer the new gateway/radio bench proxy mode (option 8 inside also)
+            if input(YELLOW + "Launch Gateway/Radio Bench Proxy mode (full profiles + respond/inject)? (y/n): " + RESET).lower().startswith("y"):
+                bench_gateway_menu(can)
+            # Radio bench profile + gateway is now primary for end-to-end aftermarket HU test (step 3 feature)
+            # Also offer quick replay from a log
+            if input(YELLOW + "Also replay a saved log as CAN traffic? (y/n): " + RESET).lower().startswith("y"):
+                can_logger.list_logs()
+                fname = input("Log filename to replay: ").strip()
+                if fname:
+                    # Use log_file + support mods/dry_run via REPL for interactive capture-replay + what-if.
+                    # e.g. from WebREPL: import can_logger; can_logger.replay_to_can(can, log_file="canlog_....txt", mods={"drop_ids":[0x123]}, dry_run=True)
+                    can_logger.replay_to_can(can, confirm=True, log_file=fname)
+            input("\n" + BOLD + "Press Enter to return..." + RESET)
         elif choice == "0":
             print(YELLOW + "Exiting to REPL..." + RESET)
             break
@@ -224,12 +249,185 @@ def select_dbc():
         print(RED + "Error: " + str(e) + RESET)
 
 def wifi_connect_mode():
-    if wifi.connected:
-        wifi.status()
-        if input("\n" + YELLOW + "Disconnect? (y/n): " + RESET).lower() == "y":
+    """Full WiFi menu (option 5) -- scan/connect/password/save/manage/status/WebREPL.
+    User-friendly, colored, menu-driven like rest of device.
+    - Uses wlan.scan() via wifi.scan_networks()
+    - Lists with RSSI (colored strength) + security (authmode)
+    - Connect prompts for pw (notes: visible on serial bench console; secure over WebREPL later)
+    - Saves to wifi_config.py (updates NETWORKS + primary SSID/PASS for multi-net + AUTO)
+    - Disconnect, full status (dicts remain machine-friendly for host TUI full_status)
+    - After success: offer save + start WebREPL (wireless-first flow)
+    - Error handling + feedback throughout.
+    Bench-testable (no vehicle/CAN needed).
+    """
+    def _connect_flow(ssid, needs_pw=True):
+        """Inner helper: prompt pw (if needed), connect, on success offer save + WebREPL."""
+        pw = ""
+        if needs_pw:
+            pw = input(YELLOW + f"Password for '{ssid}' (ECHOED on serial console; use strong & webrepl_setup for wireless): " + RESET).strip()
+        else:
+            print(CYAN + f"Network '{ssid}' appears open (no password)." + RESET)
+        print(YELLOW + f"Connecting to {ssid}..." + RESET)
+        success = wifi.connect(ssid, pw if needs_pw else "")
+        if success:
+            print(f"{GREEN}✓ Connected to {ssid}!{RESET}")
+            # Offer persist for multi/AUTO
+            save_choice = input(YELLOW + "Save/update this network in wifi_config.py (for future menu/AUTO_CONNECT)? (y/n): " + RESET).strip().lower()
+            if save_choice.startswith("y"):
+                wifi.save_network(ssid, pw)
+            # Integrate WebREPL offer (core wireless workflow)
+            webrepl_choice = input(YELLOW + "Start WebREPL now (ws://IP:8266/ for host TUI client or browser)? (y/n): " + RESET).strip().lower()
+            if webrepl_choice.startswith("y"):
+                start_webrepl()
+        else:
+            print(f"{RED}✗ Failed to connect to {ssid}.{RESET}")
+            print(f"{YELLOW}Tips: Check signal (re-scan), password, or router 2.4GHz; use menu 7 for more details.{RESET}")
+
+    while True:
+        print("\n" + BOLD + CYAN + "╔══════════════════════════════════════════════════════╗" + RESET)
+        print(BOLD + CYAN + "║              WiFi / Wireless Menu                    " + RESET + "║")
+        print(BOLD + CYAN + "╠══════════════════════════════════════════════════════╣" + RESET)
+
+        # Brief live status (use dict for no extra prints; machine friendly)
+        try:
+            st = wifi.get_full_status_dict()
+            if st.get("connected"):
+                print(f"  Status: {GREEN}Connected to {st['essid']} | IP: {st['ip']} | RSSI: {st['rssi']} dBm{RESET}")
+            else:
+                print(f"  Status: {YELLOW}Not connected{RESET}")
+        except Exception:
+            print(f"  Status: {YELLOW}? (use option 3){RESET}")
+
+        print(" 1. " + YELLOW + "Scan for available networks (shows RSSI + security)" + RESET)
+        print(" 2. " + YELLOW + "Connect to network (manual SSID entry)" + RESET)
+        print(" 3. " + YELLOW + "Show full status (IP/MAC/RSSI + WebREPL ws:// info)" + RESET)
+        print(" 4. " + YELLOW + "Disconnect current WiFi" + RESET)
+        print(" 5. " + YELLOW + "List & manage saved networks (connect / remove)" + RESET)
+        print(" 6. " + YELLOW + "Toggle AUTO_CONNECT (affects boot + menu init)" + RESET)
+        print(" 7. " + YELLOW + "Start WebREPL (after WiFi)" + RESET)
+        print(" 0. " + YELLOW + "Back to main menu" + RESET)
+        print(BOLD + CYAN + "╚══════════════════════════════════════════════════════╝" + RESET)
+        print(f"{CYAN}Tip: Serial pw visible; after connect use menu 9/7 here for wireless REPL. Host client ready via ws:// from status.{RESET}")
+
+        choice = input("\n" + BOLD + "WiFi → " + RESET).strip().lower()
+
+        if choice == "1":
+            # SCAN
+            try:
+                nets = wifi.scan_networks()
+                if not nets:
+                    print(RED + "No networks found or scan failed." + RESET)
+                else:
+                    print("\n" + BOLD + CYAN + "=== Scan Results (strongest first) ===" + RESET)
+                    for i, net in enumerate(nets, 1):
+                        col = wifi._get_rssi_color(net["rssi"])
+                        # Simple bar for signal (bench friendly)
+                        bar_len = max(1, min(8, (100 + net["rssi"]) // 6))
+                        bar = "▇" * bar_len
+                        print(f" {i:2d}. {col}{net['ssid']:<28}{RESET} {bar} {net['rssi']:4d} dBm [{net['auth']}]")
+                    print("  0. Cancel / back")
+                    sel = input(YELLOW + "Select number to connect (or 0): " + RESET).strip()
+                    if sel != "0" and sel:
+                        try:
+                            idx = int(sel) - 1
+                            if 0 <= idx < len(nets):
+                                net = nets[idx]
+                                needs = net["auth"] != "Open"
+                                _connect_flow(net["ssid"], needs_pw=needs)
+                            else:
+                                print(RED + "Invalid selection." + RESET)
+                        except ValueError:
+                            print(RED + "Enter a number." + RESET)
+            except Exception as e:
+                print(RED + f"Scan menu error: {e}" + RESET)
+            input(YELLOW + "Press Enter to continue..." + RESET)
+
+        elif choice == "2":
+            # Manual connect
+            ssid = input(YELLOW + "Enter SSID: " + RESET).strip()
+            if ssid:
+                sec = input(YELLOW + "Secured? (y/n, default y): " + RESET).strip().lower() or "y"
+                _connect_flow(ssid, needs_pw=(sec.startswith("y")))
+            else:
+                print(RED + "No SSID entered." + RESET)
+            input(YELLOW + "Press Enter to continue..." + RESET)
+
+        elif choice == "3":
+            # Full status (uses enhanced, returns dict for client compat)
+            print("")
+            try:
+                d = wifi.full_status()
+                # Also show saved count
+                saved = wifi.list_saved_networks()
+                print(f"{CYAN}Saved networks known: {len(saved)}{RESET}")
+            except Exception as e:
+                print(RED + f"Status error: {e}" + RESET)
+            input(YELLOW + "Press Enter to continue..." + RESET)
+
+        elif choice == "4":
             wifi.disconnect()
-    else:
-        wifi.connect()
+            input(YELLOW + "Press Enter to continue..." + RESET)
+
+        elif choice == "5":
+            # Manage saved
+            try:
+                saved = wifi.list_saved_networks()
+                if not saved:
+                    print(YELLOW + "No saved networks yet. Use scan + connect + save." + RESET)
+                else:
+                    print("\n" + BOLD + CYAN + "=== Saved Networks ===" + RESET)
+                    for i, n in enumerate(saved, 1):
+                        src = n.get("source", "")
+                        print(f" {i}. {n['ssid']}  ({src})")
+                    print("  0. Cancel")
+                    print("  r# e.g. r2 to remove #2")
+                    sel = input(YELLOW + "Select # to connect, 'rN' to remove, or 0: " + RESET).strip().lower()
+                    if sel.startswith("r"):
+                        try:
+                            ridx = int(sel[1:]) - 1
+                            if 0 <= ridx < len(saved):
+                                wifi.remove_network(saved[ridx]["ssid"])
+                            else:
+                                print(RED + "Bad index." + RESET)
+                        except:
+                            print(RED + "Bad remove command." + RESET)
+                    elif sel != "0" and sel:
+                        try:
+                            idx = int(sel) - 1
+                            if 0 <= idx < len(saved):
+                                n = saved[idx]
+                                # For saved we have pw (or blank)
+                                _connect_flow(n["ssid"], needs_pw=bool(n.get("password")))
+                            else:
+                                print(RED + "Invalid." + RESET)
+                        except ValueError:
+                            print(RED + "Number please." + RESET)
+            except Exception as e:
+                print(RED + f"Manage error: {e}" + RESET)
+            input(YELLOW + "Press Enter to continue..." + RESET)
+
+        elif choice == "6":
+            # Toggle AUTO
+            try:
+                import wifi_config
+                cur = getattr(wifi_config, "AUTO_CONNECT", False)
+                new_val = not cur
+                wifi.set_auto_connect(new_val)
+                print(f"{CYAN}Note: AUTO_CONNECT now {new_val}. Reboot or re-instantiate WiFiManager to apply (menu init does).{RESET}")
+            except Exception as e:
+                print(RED + f"Toggle failed: {e}" + RESET)
+            input(YELLOW + "Press Enter to continue..." + RESET)
+
+        elif choice == "7":
+            start_webrepl()
+            input(YELLOW + "Press Enter to continue..." + RESET)
+
+        elif choice == "0":
+            print(CYAN + "Returning to main menu..." + RESET)
+            break
+        else:
+            print(RED + "Invalid WiFi menu option." + RESET)
+            input(YELLOW + "Press Enter to continue..." + RESET)
 
 def can_listen_mode():
     print(f"\n{GREEN}=== CAN Listen Mode ==={RESET}")
@@ -346,13 +544,49 @@ def volvo_diagnostic_mode():
         print(f"{RED}Error: {e}{RESET}")
 
 def start_webrepl():
+    """Start WebREPL (improved for security + host client practicality).
+    - Prefers WiFi up first (prompts if needed).
+    - Webrepl uses webrepl_cfg.PASS if present (from 'import webrepl_setup' over serial).
+    - Warns clearly if no password cfg (was "no password" before).
+    - Prints exact info for browser client + future host WebREPLTransport.
+    - BT note: impossible native on S2; this is the WiFi path.
+    """
+    if not (wifi.connected or wifi.wlan.isconnected()):
+        print(f"{YELLOW}WiFi not connected. Connect first (menu 5) for wireless WebREPL.{RESET}")
+        if input(YELLOW + "Connect WiFi now? (y/n): " + RESET).lower() != "y":
+            return
+        if not wifi.connect():
+            print(f"{RED}Cannot start WebREPL without WiFi.{RESET}")
+            return
+
     try:
         import webrepl
+        # webrepl.start() internally loads webrepl_cfg.PASS if no arg (see webrepl.py source)
         webrepl.start()
-        print(f"{GREEN}WebREPL started!{RESET}")
-        print("Connect using: http://micropython.org/webrepl/")
+        ip = wifi.get_ip() or "DEVICE_IP"
+        print(f"{GREEN}WebREPL started on port 8266!{RESET}")
+
+        # Detect if password configured (webrepl_cfg created by webrepl_setup)
+        has_pw = False
+        try:
+            import webrepl_cfg
+            has_pw = bool(getattr(webrepl_cfg, 'PASS', None))
+        except ImportError:
+            pass
+
+        if has_pw:
+            print(f"{GREEN}Password protection active (from webrepl_cfg).{RESET}")
+        else:
+            print(f"{RED}⚠ NO PASSWORD SET (insecure)!{RESET}")
+            print(f"{YELLOW}  Run over USB serial: import webrepl_setup ; choose E + strong pw.{RESET}")
+            print(f"{YELLOW}  Then reboot or re-run this option.{RESET}")
+
+        print(f"Browser client: http://micropython.org/webrepl/  -> ws://{ip}:8266/")
+        print(f"{CYAN}Host TUI client: Will use WebREPL ws transport to {ip} (see docs/HOST_CLIENT_PLAN.md).{RESET}")
+        print(f"{YELLOW}ESP32-S2: Native BLE impossible (no hardware). WiFi/WebREPL is the wireless path now.{RESET}")
     except Exception as e:
         print(f"{RED}Failed to start WebREPL: {e}{RESET}")
+        print(f"{YELLOW}Ensure WiFi connected and (recommended) run 'import webrepl_setup' first over serial.{RESET}")
 
 def esp_status():
     print("\n" + BOLD + CYAN + "=== ESP Status / Settings ===" + RESET)
@@ -392,18 +626,23 @@ def esp_status():
 
     print(f"CPU freq: {machine.freq() // 1000000} MHz")
 
+    # === WIRELESS STATUS (enhanced; uses WiFiManager for IP/MAC/RSSI + client notes) ===
+    print(f"\n{CYAN}--- Wireless ---{RESET}")
     try:
-        if wifi.wlan.isconnected():
-            rssi = wifi.wlan.status('rssi')
-            print(f"WiFi RSSI: {rssi} dBm")
-    except:
-        pass
+        wifi.full_status()
+    except Exception:
+        # Fallback to old if issue
+        try:
+            if wifi.wlan.isconnected():
+                rssi = wifi.wlan.status('rssi')
+                print(f"WiFi RSSI: {rssi} dBm")
+            mac = wifi.wlan.config('mac')
+            print("WiFi MAC: " + ':'.join([f'{x:02X}' for x in mac]))
+        except:
+            pass
 
-    try:
-        mac = wifi.wlan.config('mac')
-        print("WiFi MAC: " + ':'.join([f'{x:02X}' for x in mac]))
-    except:
-        pass
+    print(f"{YELLOW}Note: ESP32-S2 has WiFi only. No native Bluetooth/BLE hardware.{RESET}")
+    print(f"{YELLOW}      Use WebREPL (menu 9/5) for wireless. See HARDWARE.md for BT options (ext. module / S3).{RESET}")
 
     print(BOLD + "="*40 + RESET)
 
@@ -703,6 +942,16 @@ def feed_background_logger(count=400):
                 print(f"[DEBUG CAN feed] poll={poll_count} recv={received} INTF=0x{intf:02X} EFLG=0x{eflg:02X} RXB={rxb}")
             except Exception:
                 pass
+
+        # DBC-Driven Alive Emulator integration (bench emu while feeding for concurrent receive+generated on isolated bench)
+        # Leverages existing feed loop + can_logger notes from load_profile. Safe: only if profile active.
+        try:
+            from send_can import _get_active_bench_sender
+            s = _get_active_bench_sender()
+            if s:
+                s.tick(print_sends=True)  # print generated for visibility alongside logged rx
+        except Exception:
+            pass
 
     print(GREEN + f"  Fed {received} frames to logger." + RESET)
 

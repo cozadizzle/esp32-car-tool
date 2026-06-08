@@ -1,0 +1,41 @@
+[project]
+name = "esp32-vehicle-client"
+version = "0.1.0"
+description = "Host TUI client for ESP32 Vehicle Multi-Tool - professional terminal workstation (Grok TUI inspired)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "textual>=0.80.0",
+    "rich>=13.0.0",
+    "pyserial>=3.5",
+    "tomli>=2.0.0; python_version < '3.11'",
+]
+# WebREPL optional (for wireless; pip install websocket-client ; device must have WiFi+webrepl enabled)
+# See device wifi.py full_status for ws://IP:8266/ + webrepl_setup notes.
+
+[project.scripts]
+esp32-vehicle-client = "esp32_vehicle_client.__main__:main"
+vehicle-tui = "esp32_vehicle_client.__main__:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "textual-dev",
+]
+webrepl = [
+    "websocket-client>=1.0",
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"esp32_vehicle_client" = ["dbc/*.dbc", "skills/*/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]

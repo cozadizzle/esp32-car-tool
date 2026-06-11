@@ -132,6 +132,8 @@ The client complements the device (does not replace on-device code) and is the r
 
 **Status**: Plan complete (exploration + design done in plan mode). Ready for implementation.
 
+**Future client enhancement (recorded as idea, not started):** Dynamic OpenDBC (commaai/opendbc) integration on host. Client fetches/browses/downloads community DBCs on-demand (picker by vehicle), user selects per-session. Device gains a lightweight "raw pipe / openDBC mode" (no on-device decode, just efficient raw CAN/K-line streaming). All heavy DBC parsing, rich signals, merging with local customs stays on the powerful host client. Keeps ESP RAM/CPU lean. See details + TODO in `docs/HOST_CLIENT_PLAN.md` (search for "OpenDBC integration"). Complements current host-side DBC port and profiles.
+
 ---
 
 **Note**: This document should be updated whenever major features land or significant problems are discovered. Host client plan lives alongside it for the full picture. Comprehensive guides now in `docs/` (USER_GUIDE.md, BENCH_TESTING_GUIDE.md, etc.) for usage and handoff.

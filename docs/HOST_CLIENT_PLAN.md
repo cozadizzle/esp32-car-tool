@@ -256,6 +256,18 @@ Iterate with real car sessions (Volvo roof + Honda AWD/PCM). Commit plans + skil
 - Exact serial baud + flow control defaults? (device uses Thonny default; confirm).
 - How deep to integrate WebREPL initially (basic exec or full frame streaming)?
 - Host DBC: strict port of dbc_engine (for comment fidelity) vs. adopt cantools (power + ecosystem)?
+
+**Recorded Future Idea (do not implement yet - TODO for later phase):** Full openDBC (https://github.com/commaai/opendbc) integration on the *client only*.
+  - Client can fetch the catalog of DBCs (or use their generator outputs), present a browsable list/picker in the TUI (filter by make/model/year like "Honda CR-V 2002-2006", "K-series", tags, search).
+  - User selects relevant ones → client downloads the .dbc file(s) from the internet (with local cache in client/dbc/ or ~/.config/... , support "use latest" or pinned).
+  - Merge capability: overlay community openDBC with local custom DBCs (e.g. your hand-crafted honda_2003 AWD signals + openDBC common powertrain naming/scaling).
+  - "openDBC mode" (or "raw pipe mode") on the ESP/device: A lightweight mode (new menu opt or flag via client) where the device does *zero* on-board DBC parsing or signal decode. It acts as a high-efficiency raw pipe: streams CAN frames (and unified K-line) with minimal overhead (compact format, high throughput feed, id_filter still works but no decode cost). All rich decoding, signal extraction, comments, validation, choices/enums happens on the host using the full power of openDBC Python APIs + cantools (or the existing port).
+  - Why: Offloads heavy/complex DBCs (community has 100s of cars) from the memory/CPU constrained ESP32. Device stays focused on capture, protocols (MCP, K-line, isotp, honda diag), logging raw. Client (laptop) does the workstation-grade decode in traffic pane, SignalsLive, exports, skills, analysis.
+  - Client UX: New /dbc-browser or /opendbc command, profile integration ("load openDBC for 2017 CRV + local 2003 overlay"), status indicator ("DBC: openDBC/honda_crv_2017 + local_custom | raw-pipe from device"), download progress, cache management.
+  - Ties to existing: Leverages current host DBC port + profiles + skills (honda-pcm skill can auto-offer openDBC choices + switch to raw mode). Wireless/WebREPL great for higher bandwidth raw streams. Export (SavvyCAN etc.) benefits from richer host decode.
+  - Safety/UX notes: Always show "raw mode active" + confirm for mode switch; still allow full on-device DBC for standalone use (no client). Document bandwidth considerations (serial may need higher effective rate or id_filter; WebREPL preferred for heavy sessions).
+  - Add to this plan, ROADMAP, USER_GUIDE, DEVELOPER_GUIDE when we start the work. Track as "Phase Later: Community DBCs on host + efficient device raw forward".
+This keeps overhead off the ESP (as requested) while unlocking the entire open community DBC ecosystem on the client workstation.
 - Should client expose full Python REPL proxy or strictly high-level API + skills?
 - Visualization depth in MVP (text tables only vs. early sparklines)?
 - Packaging/distribution (pip, standalone exe via PyInstaller, or just source + instructions)?

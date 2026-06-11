@@ -9,8 +9,8 @@ A portable, menu-driven diagnostic and reverse engineering tool for vehicles —
 ## Hardware
 
 - **MCU**: ESP32-S2 Mini
-- **CAN Controller**: MCP2515 (via SPI)
-  - SCK = 18, MOSI = 11, MISO = 9, CS = 5
+- **CAN Controller**: MCP2515 (via SPI) — see the standalone library: https://github.com/cozadizzle/micropython-mcp2515
+  - Wiring (ESP32-S2): SCK=18, MOSI=11, MISO=9, CS=5 (SPI bus 1)
 - **K-line**: UART1 (TX=17, RX=16) at 10400 baud with 5-baud wakeup support
 - **Interface**: USB serial (Thonny, primary for setup). Wireless: robust WiFi STA + secure WebREPL (improved 2026-06: full menu 5 for scan/connect/passwords/multi-net/AUTO, detailed IP/MAC/RSSI status in menu 5/7, boot auto, host client ready via ws://). ESP32-S2: WiFi only (no native BT/BLE - see HARDWARE.md for alternatives like external modules or S3 boards).
 - **Future**: Battery powered + physical buttons + small display planned.
@@ -131,7 +131,6 @@ esp32-car-tool/
 ├── isotp.py                # ISO-TP transport (multi-frame UDS support, hardened for ESP32)
 ├── dbc_engine.py           # DBC parser/decoder (comments, minimal decode, @0/@1)
 ├── dbc/                    # Vehicle DBCs (volvo_c70_2000, honda_2003, honda_2006_kseries, subaru_forester_2016_2.5)
-├── mcp2515/                # Consolidated MCP2515 driver (SPI polled)
 ├── wifi.py / wifi_config.py # Wireless (scan/connect/save/status; multi-net, AUTO, WebREPL ready)
 ├── send_can.py             # Send + bench periodic/alive sender (menu 22 integration)
 ├── bench_can_sim.py        # (Planned/partial) Bench emulation helpers
@@ -176,7 +175,9 @@ See `ROADMAP.md` for the current development plan.
 ## Getting Started (Development)
 
 1. Open the folder in Thonny (or rshell/ampy/mpremote).
-2. Upload/sync all .py + dbc/ + docs/ to ESP32-S2 Mini (avoid __pycache__).
+2. The MCP2515 driver is now a separate reusable library: https://github.com/cozadizzle/micropython-mcp2515
+   Install with `mip install github:cozadizzle/micropython-mcp2515` (or copy the mcp2515/ folder).
+   Then upload the rest of the project files (+ dbc/) to the ESP32 (avoid __pycache__).
 3. Connect via serial (115200 or Thonny default) for initial setup.
 4. **First-time wireless setup (recommended for host client use)**:
    - Edit `wifi_config.py` with your SSID/PASS (and optionally AUTO_CONNECT=True).

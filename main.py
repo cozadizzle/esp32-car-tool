@@ -1,6 +1,18 @@
 import time
 import machine
 import os
+import sys
+
+# Force the freshly uploaded good mcp2515 library from root (override any stale /lib or .frozen version)
+sys.path.insert(0, '/')
+for p in ['/lib', '.frozen']:
+    if p in sys.path:
+        sys.path.remove(p)
+# Clear any previously loaded bad mcp2515 modules from cache
+for k in list(sys.modules.keys()):
+    if k.startswith('mcp2515'):
+        del sys.modules[k]
+
 from machine import Pin, SPI
 from mcp2515 import MCP2515
 from mcp2515.constants import ERROR, REG  # DIAGNOSTIC: REG imported for raw register dumps in debug helpers (Task 2, 2026-06)

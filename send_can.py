@@ -481,26 +481,6 @@ def bench_gateway_menu(can):
         else:
             print("Invalid")
 
-        "description": "Full car-side emulation for isolated Honda CR-V 2003 aftermarket radio/HU. Uses HVAC, conditions, AWD context from DBC. SWC/climate/amp test via inject + proxy respond.",
-        "periodics": [
-            {"id": 0x280, "data": bytes([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), "interval_ms": 100, "desc": "Vehicle data proxy"},
-            {"id": 0x578, "data": bytes([0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), "interval_ms": 200, "desc": "VehicleConditions (DBC)"},
-            {"id": 0x5AA, "data": bytes([0x05, 0x02, 0x01, 0x00, 0x4B, 0x00, 0x00, 0x00]), "interval_ms": 500, "desc": "HVACStatus (DBC for climate)"},
-            {"id": 0x200, "data": bytes([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), "interval_ms": 100, "desc": "Radio/amp presence (Honda specific)"},
-        ],
-        "responders": [
-            {"match_id": 0x7E0, "match_prefix": b"", "resp_id": 0x7E8, "resp_data": bytes([0x02, 0x7E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), "desc": "Tester stub"},
-        ],
-        "gateway_rules": {"forward_ids": [], "listen_for_diffs": True},
-        "injection_map": {
-            "swc_vol_up": {"id": 0x1A0, "data": bytes([0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), "desc": "SWC vol up"},
-            "climate_ac_toggle": {"id": 0x5AA, "data": bytes([0x05, 0x02, 0x00, 0x00, 0x4B, 0x00, 0x00, 0x00]), "desc": "AC request"},
-        },
-        "dangerous_signals": [],
-        "safety": "bench_only; BENCH confirm; capture first.",
-    },
-}
-
 
 def _get_active_bench_sender():
     """Internal for hot-path integration (listen/feed loops can tick alive while receiving)."""
